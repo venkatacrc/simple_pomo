@@ -1,6 +1,6 @@
 import {
   state, PHASES, AREAS, load, subscribe, saveNow, updateSettings, weekInfo, focusSessionsIn,
-  startOfDay, endOfDay, getTask,
+  startOfDay, endOfDay, getTask, handOff,
 } from './core.js';
 import * as timer from './timer.js';
 import { $, $$, register, initEvents, ICONS, fmtShort, toast, app } from './ui/common.js';
@@ -98,6 +98,22 @@ function render({ keepScroll = true } = {}) {
   }
 }
 
+// ───────────── hand-off from other apps ─────────────
+
+/** `?task=Title&ref=coach:step&category=Roadmap&area=personal&est=22&start=1` makes that task active. */
+function takeHandOff() {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('task')) return false;
+  const t = handOff({
+    title: q.get('task'), ref: q.get('ref'), category: q.get('category'), area: q.get('area'),
+    estimate: Number(q.get('est')),
+  });
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (!t) return false;
+  tab = 'focus';
+  return q.get('start') === '1';
+}
+
 // ───────────── boot ─────────────
 
 function boot() {
@@ -143,7 +159,13 @@ function boot() {
   });
 
   timer.initTimer();
+  const startNow = takeHandOff();
+  focus.syncDraft();
   render();
+  if (startNow && !timer.snapshot().running) {
+    if (timer.snapshot().phase !== 'focus') timer.switchPhase('focus');
+    timer.start();
+  }
 
   setInterval(() => { focus.updateClock(); }, 60000);
   document.addEventListener('visibilitychange', () => {

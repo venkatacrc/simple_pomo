@@ -221,6 +221,7 @@ export function normalizeTask(r) {
     plannedFor: r.plannedFor ? toDate(r.plannedFor) : null,
     plannedUntil: r.plannedUntil ? toDate(r.plannedUntil) : null,
     isPlanned: !!r.isPlanned,
+    ref: r.ref ? String(r.ref) : null,
   };
   if (!t.noteEntries.length && t.notes.trim()) {
     t.noteEntries = [{ id: uuid(), text: t.notes.trim(), createdAt: t.createdAt }];
@@ -257,6 +258,7 @@ export function exportData() {
       plannedFor: t.plannedFor ? toISO(t.plannedFor) : undefined,
       plannedUntil: t.plannedUntil ? toISO(t.plannedUntil) : undefined,
       isPlanned: t.isPlanned,
+      ref: t.ref || undefined,
     })),
     sessions: state.sessions.map((x) => ({
       id: x.id, taskId: x.taskId || undefined, taskTitle: x.taskTitle, category: x.category,
@@ -424,6 +426,31 @@ export function setActiveTask(title, category, area) {
 }
 
 // ── planning ──
+
+/**
+ * Another app hands over a task, e.g. Coach's weekly goal. `ref` is the caller's stable id for it,
+ * so a renamed task stays the same task and its focus time stays together.
+ */
+export function handOff({ title, ref = null, category, area, estimate = null }) {
+  const trimmed = String(title || '').trim();
+  if (!trimmed) return null;
+  area = area === 'personal' ? 'personal' : 'work';
+  category = String(category || '').trim() || categoriesFor(area)[0];
+  if (!state.settings[area === 'work' ? 'workCategories' : 'personalCategories'].includes(category)) addCategory(category, area);
+  let t = (ref && state.tasks.find((x) => x.ref === ref && !x.isArchived)) ||
+    state.tasks.find((x) => !x.isCompleted && !x.isArchived && x.area === area &&
+      x.category === category && x.title.toLowerCase() === trimmed.toLowerCase());
+  if (!t) {
+    t = newTask({ title: trimmed, category, area });
+    state.tasks.push(t);
+  }
+  Object.assign(t, { title: trimmed, category, area, ref: ref || t.ref, isCompleted: false });
+  if (Number.isFinite(estimate) && estimate > 0) t.estimatedPomodoros = Math.round(estimate);
+  state.activeTaskId = t.id;
+  if (state.settings.activeArea !== area) updateSettings({ activeArea: area });
+  save();
+  return t;
+}
 
 export function plannedDayRange(t) {
   if (!t.isPlanned || !t.plannedFor) return null;

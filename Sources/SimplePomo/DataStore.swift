@@ -151,6 +151,41 @@ final class DataStore: ObservableObject {
         save()
     }
 
+    /// Another app hands over a task, e.g. Coach's weekly goal. `ref` is the caller's stable id
+    /// for it, so a renamed task stays the same task and its focus time stays together.
+    @discardableResult
+    func handOff(title: String, ref: String?, category: String?, area: LifeArea, estimate: Int?) -> PomoTask? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let cat = category?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? settings.categories(for: area)[0]
+        if !(area == .work ? settings.workCategories : settings.personalCategories).contains(cat) {
+            settings.addCategory(cat, to: area)
+        }
+        var idx = ref.flatMap { r in tasks.firstIndex { $0.ref == r && !$0.isArchived } }
+        if idx == nil {
+            idx = tasks.firstIndex {
+                !$0.isCompleted && !$0.isArchived && $0.area == area && $0.category == cat &&
+                $0.title.caseInsensitiveCompare(trimmed) == .orderedSame
+            }
+        }
+        if idx == nil {
+            tasks.append(PomoTask(title: trimmed, category: cat))
+            idx = tasks.count - 1
+        }
+        let i = idx!
+        tasks[i].title = trimmed
+        tasks[i].category = cat
+        tasks[i].area = area
+        tasks[i].isCompleted = false
+        if let ref { tasks[i].ref = ref }
+        if let estimate, estimate > 0 { tasks[i].estimatedPomodoros = estimate }
+        activeTaskId = tasks[i].id
+        if settings.activeArea != area { settings.activeArea = area }
+        save()
+        return tasks[i]
+    }
+
     /// Append a dated note to the active task. Never overwrites prior notes.
     @discardableResult
     func appendActiveTaskNote(_ text: String) -> Bool {
@@ -274,4 +309,8 @@ final class DataStore: ObservableObject {
         self.settings = newSettings
         save()
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

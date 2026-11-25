@@ -96,6 +96,8 @@ struct PomoTask: Identifiable, Codable, Equatable, Hashable {
     var plannedUntil: Date? = nil
     /// True when the user explicitly added this to their plan (vs. ad-hoc focus).
     var isPlanned: Bool = false
+    /// Set when another app handed this task over (e.g. `coach:<step>`), so it can find it again.
+    var ref: String? = nil
 
     /// Inclusive day span for planning. Single-day tasks return one date.
     var plannedDayRange: ClosedRange<Date>? {
@@ -157,7 +159,7 @@ extension PomoTask {
     private enum CodingKeys: String, CodingKey {
         case id, title, category, area, estimatedPomodoros, completedPomodoros
         case notes, noteEntries, isCompleted, isArchived, createdAt
-        case plannedFor, plannedUntil, isPlanned
+        case plannedFor, plannedUntil, isPlanned, ref
     }
 
     init(from decoder: Decoder) throws {
@@ -176,6 +178,7 @@ extension PomoTask {
         plannedFor = try c.decodeIfPresent(Date.self, forKey: .plannedFor)
         plannedUntil = try c.decodeIfPresent(Date.self, forKey: .plannedUntil)
         isPlanned = try c.decodeIfPresent(Bool.self, forKey: .isPlanned) ?? false
+        ref = try c.decodeIfPresent(String.self, forKey: .ref)
         migrateLegacyNotesIfNeeded()
     }
 }

@@ -61,6 +61,13 @@ cat > "${APP_ROOT}/Contents/Info.plist" <<PLIST
     <key>NSPrincipalClass</key>               <string>NSApplication</string>
     <key>NSUserNotificationAlertStyle</key>   <string>banner</string>
     <key>CFBundleIconFile</key>               <string>AppIcon</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>            <string>${BUNDLE_ID}</string>
+            <key>CFBundleURLSchemes</key>         <array><string>simplepomo</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
