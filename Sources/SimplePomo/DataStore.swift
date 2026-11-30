@@ -95,6 +95,38 @@ final class DataStore: ObservableObject {
         }
     }
 
+    /// Moves a task between Work and Personal. Focus sessions logged against this
+    /// task (matched by id) move with it so reports for each area stay consistent.
+    /// If `category` isn't given, a same-named category in the destination is kept,
+    /// otherwise the destination's first category is used.
+    func moveTask(_ task: PomoTask, to area: LifeArea, category: String? = nil) {
+        guard let idx = tasks.firstIndex(where: { $0.id == task.id }) else { return }
+        let options = settings.categories(for: area)
+        let newCategory = category
+            ?? (options.contains(tasks[idx].category) ? tasks[idx].category : (options.first ?? area.label))
+        let oldArea = tasks[idx].area
+        tasks[idx].area = area
+        tasks[idx].category = newCategory
+        relocateSessions(of: tasks[idx], from: oldArea, to: area, category: newCategory)
+        save()
+    }
+
+    /// Re-labels the focus sessions that belong to a task (linked by id, or hand-logged
+    /// with the same title in the old area) after its area changes.
+    func relocateSessions(of task: PomoTask, from oldArea: LifeArea, to area: LifeArea, category: String) {
+        guard oldArea != area else { return }
+        for i in sessions.indices {
+            let s = sessions[i]
+            let linked = s.taskId == task.id
+            let sameTitleManual = s.taskId == nil && s.area == oldArea &&
+                s.taskTitle.caseInsensitiveCompare(task.title) == .orderedSame
+            if linked || sameTitleManual {
+                sessions[i].area = area
+                sessions[i].category = category
+            }
+        }
+    }
+
     func deleteTask(_ task: PomoTask) {
         tasks.removeAll { $0.id == task.id }
         if activeTaskId == task.id { activeTaskId = nil }

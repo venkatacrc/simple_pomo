@@ -5,7 +5,7 @@ import {
   state, AREAS, categoriesFor, getTask, newTask, addTask, updateTask, deleteTask, setCompleted,
   appendNoteTo, appendNote, planTask, unplanTask, orderedNotes, plannedDayRange, startOfDay, sameDay,
   setActive, upsertSession, deleteSession, manualSession, durationMinutes, inferArea, toISO,
-  notesLog, save,
+  notesLog, save, moveTask, relocateSessions,
 } from '../core.js';
 import {
   $, $$, esc, openSheet, toast, badge, fmtDateTime, fmtShort, fmtTime, fmtDay, fmtMinutes,
@@ -110,7 +110,9 @@ export function openTaskSheet(opts = {}) {
         }
         const est = Math.min(40, Math.max(1, parseInt(q('#ts-est').value, 10) || 1));
         const t = existing || newTask({ title, category, area, estimatedPomodoros: est });
+        const oldArea = t.area;
         t.title = title; t.area = area; t.category = category; t.estimatedPomodoros = est;
+        if (existing) relocateSessions(t, oldArea, area, category); // changing area is a move: bring logged time along
         appendNoteTo(t, q('#ts-note').value);
         if (!existing) addTask(t); else updateTask(t);
         if (q('#ts-plan').checked) {
@@ -160,12 +162,36 @@ export function openNotesSheet(taskId) {
 
 // ─────────────────────────── Task action menu ───────────────────────────
 
+/** Pick a category in the other area, then move the task there. */
+export function openMoveSheet(taskId) {
+  const t = getTask(taskId);
+  if (!t) return;
+  const dest = t.area === 'work' ? 'personal' : 'work';
+  const cats = categoriesFor(dest);
+  openSheet({
+    title: `Move to ${AREAS[dest].label}`,
+    body: `<p class="muted small">“${esc(t.title)}” and its logged time move to ${AREAS[dest].label}. Pick a category:</p>
+      <div class="menu-list">${cats.map((c) => `<button class="menu-item" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>`,
+    onMount(sheet) {
+      sheet.body.addEventListener('click', (e) => {
+        const c = e.target.closest('[data-c]')?.dataset.c;
+        if (!c) return;
+        moveTask(taskId, dest, c);
+        sheet.close();
+        toast(`Moved to ${AREAS[dest].label} · ${c}`);
+      });
+    },
+  });
+}
+
 export function openTaskMenu(taskId, { goFocus } = {}) {
   const t = getTask(taskId);
   if (!t) return;
+  const dest = t.area === 'work' ? 'personal' : 'work';
   const items = [
     ['edit', 'Edit…'],
     ['notes', 'Notes…'],
+    ['move', `Move to ${AREAS[dest].label}…`],
     ['start', 'Start working'],
     t.isPlanned ? ['unplan', 'Remove from plan'] : ['plan', 'Plan for today'],
     [t.isCompleted ? 'undone' : 'done', t.isCompleted ? 'Mark not done' : 'Mark done'],
@@ -182,6 +208,7 @@ export function openTaskMenu(taskId, { goFocus } = {}) {
         sheet.close();
         if (k === 'edit') openTaskSheet({ taskId });
         else if (k === 'notes') openNotesSheet(taskId);
+        else if (k === 'move') openMoveSheet(taskId);
         else if (k === 'start') { setActive(taskId); goFocus?.(); }
         else if (k === 'plan') { planTask(t, new Date()); toast('Planned for today'); }
         else if (k === 'unplan') unplanTask(taskId);

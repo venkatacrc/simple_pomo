@@ -707,6 +707,7 @@ struct PlanView: View {
             if let task {
                 Button("Edit plan…") { editingTask = task }
                 Button("Notes…") { notesTask = task }
+                MoveTaskMenu(task: task)
                 Button("Start working") { startWorking(onTaskId: task.id) }
                 Button("Remove from plan") { store.unplanTask(task) }
                 Button(task.isCompleted ? "Mark not done" : "Mark Done") {

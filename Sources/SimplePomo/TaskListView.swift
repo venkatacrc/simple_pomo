@@ -206,6 +206,7 @@ private struct TaskRow: View {
             Menu {
                 Button("Notes", action: onNotes)
                 Button("Edit", action: onEdit)
+                MoveTaskMenu(task: task)
                 if task.isPlanned {
                     Button("Remove from plan") { store.unplanTask(task) }
                 } else {
@@ -232,6 +233,7 @@ private struct TaskRow: View {
         .contextMenu {
             Button("Notes", action: onNotes)
             Button("Edit", action: onEdit)
+            MoveTaskMenu(task: task)
             if task.isPlanned {
                 Button("Remove from plan") { store.unplanTask(task) }
             } else {
@@ -364,6 +366,11 @@ private struct TaskEditor: View {
         t.estimatedPomodoros = estimated
         t.appendNote(newNote)
         onSave(t)
+        // Changing the area here is a move too: bring the task's logged time along.
+        if let original, original.area != t.area {
+            store.relocateSessions(of: t, from: original.area, to: t.area, category: t.category)
+            store.save()
+        }
         dismiss()
     }
 }

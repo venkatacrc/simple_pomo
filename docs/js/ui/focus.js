@@ -1,12 +1,13 @@
 import {
   state, PHASES, PHASE_ORDER, PRESETS, AREAS, categoriesFor, activeTask, setActiveTask, setActive,
   appendNote, orderedNotes, setCompleted, updateSettings, walmartFiscal, seasonClock, SEASONS, rgb,
+  weekInfo, endOfDay, focusSessionsIn, durationMinutes,
 } from '../core.js';
 import * as timer from '../timer.js';
 import {
-  $, esc, register, badge, ICONS, fmtDateTime, toast,
+  $, esc, register, badge, ICONS, fmtDateTime, fmtShort, fmtMinutes, toast,
 } from './common.js';
-import { openNotesSheet } from './sheets.js';
+import { openNotesSheet, openTaskMenu } from './sheets.js';
 
 // Draft state for the capture card (kept outside the DOM so re-renders never lose typing).
 const draft = { text: '', cat: '', note: '' };
@@ -110,6 +111,49 @@ function captureCard() {
   </div>`;
 }
 
+// ───────────── this week's effort per category ─────────────
+
+function effortCard() {
+  const area = state.settings.activeArea;
+  const other = area === 'work' ? 'personal' : 'work';
+  const wk = weekInfo(new Date(), state.prefs.weekStart || 0);
+  const range = { start: wk.start, end: endOfDay(wk.end) };
+  const sum = (a) => focusSessionsIn(range, a).reduce((n, s) => n + durationMinutes(s), 0);
+
+  const byCat = new Map();
+  for (const s of focusSessionsIn(range, area)) {
+    const k = s.category || 'Uncategorized';
+    const g = byCat.get(k) || { m: 0, n: 0 };
+    g.m += durationMinutes(s); g.n += 1;
+    byCat.set(k, g);
+  }
+  // Defined categories always show (even at zero) so gaps in the week are visible.
+  const names = [...categoriesFor(area)];
+  for (const k of byCat.keys()) if (!names.includes(k)) names.push(k);
+  const rows = names
+    .map((name) => ({ name, m: byCat.get(name)?.m || 0, n: byCat.get(name)?.n || 0 }))
+    .sort((a, b) => (b.m - a.m) || a.name.localeCompare(b.name));
+  const total = rows.reduce((n, r) => n + r.m, 0);
+  const count = rows.reduce((n, r) => n + r.n, 0);
+  const max = Math.max(1, ...rows.map((r) => r.m));
+
+  return `
+  <div class="card effort">
+    <div class="sec-head">
+      <div><h2>This week · ${AREAS[area].label}</h2><span class="muted small">${fmtShort(wk.start)} – ${fmtShort(wk.end)}</span></div>
+      <div class="eff-total"><b>${fmtMinutes(total)}</b><span>${count} 🍅</span></div>
+    </div>
+    <div class="eff-rows">${rows.map((r) => `
+      <div class="eff-row ${r.m ? '' : 'zero'}">
+        <span class="eff-name">${badge(r.name)}</span>
+        <span class="eff-bar"><i style="width:${r.m ? Math.max(3, (r.m / max) * 100) : 0}%"></i></span>
+        <span class="eff-min">${r.m ? fmtMinutes(r.m) : '—'}</span>
+        <span class="eff-n">${r.n ? `${r.n} 🍅` : ''}</span>
+      </div>`).join('')}</div>
+    <p class="muted small eff-other">${AREAS[other].label} this week: ${fmtMinutes(sum(other))}</p>
+  </div>`;
+}
+
 // ───────────── up next ─────────────
 
 function upNext() {
@@ -126,6 +170,7 @@ function upNext() {
           <div class="t-meta">${badge(t.category)}<span class="pill">${t.completedPomodoros}/${t.estimatedPomodoros} 🍅</span></div></div>
         <button class="icon-btn ${orderedNotes(t).length ? 'has' : ''}" data-act="notes" data-id="${t.id}" aria-label="Notes">${ICONS.note}</button>
         <button class="icon-btn ${on ? 'on' : ''}" data-act="up-pick" data-id="${t.id}" aria-label="${on ? 'Active' : 'Make active'}">${on ? ICONS.target : ICONS.play}</button>
+        <button class="icon-btn" data-act="up-menu" data-id="${t.id}" aria-label="More">${ICONS.more}</button>
       </div>`;
   }).join('') : `<p class="empty">No open ${AREAS[area].label.toLowerCase()} tasks. Add some in the Tasks tab, or switch area at the top.</p>`}
   </div>`;
@@ -213,6 +258,7 @@ export function render() {
     </section>
     <section class="col-b">
       ${captureCard()}
+      ${effortCard()}
       ${upNext()}
       <div id="clockCard" class="card clock-card">${clockHtml()}</div>
     </section>
@@ -259,5 +305,6 @@ export function init() {
     notes: ({ id }) => openNotesSheet(id),
     'up-done': ({ id }) => setCompleted(id, true),
     'up-pick': ({ id }) => { setActive(state.activeTaskId === id ? null : id); },
+    'up-menu': ({ id }) => openTaskMenu(id),
   });
 }

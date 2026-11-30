@@ -392,6 +392,30 @@ export function deleteTask(id) {
   if (state.activeTaskId === id) state.activeTaskId = null;
   save();
 }
+/** Re-label the focus sessions that belong to a task (by id, or hand-logged with the same title in the old area). */
+export function relocateSessions(task, oldArea, area, category) {
+  if (oldArea === area) return;
+  const title = task.title.toLowerCase();
+  for (const s of state.sessions) {
+    const linked = s.taskId === task.id;
+    const manual = !s.taskId && s.area === oldArea && s.taskTitle.toLowerCase() === title;
+    if (linked || manual) { s.area = area; s.category = category; }
+  }
+}
+
+/** Move a task between Work and Personal; its logged time moves with it. */
+export function moveTask(id, area, category) {
+  const t = getTask(id);
+  if (!t) return;
+  const options = categoriesFor(area);
+  const cat = category || (options.includes(t.category) ? t.category : options[0]);
+  const old = t.area;
+  t.area = area;
+  t.category = cat;
+  relocateSessions(t, old, area, cat);
+  save();
+}
+
 export function setCompleted(id, done) {
   const t = getTask(id);
   if (t) { t.isCompleted = done; save(); }

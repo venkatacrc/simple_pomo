@@ -21,6 +21,7 @@ struct FocusView: View {
                         .frame(maxWidth: .infinity)
                 }
                 activeTaskCard
+                WeeklyEffortCard()
                 quickTaskList
             }
             .padding(.horizontal, 28)
@@ -475,6 +476,10 @@ private struct QuickTaskRow: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isActive ? Color.white.opacity(0.18) : Color.white.opacity(0.06))
         )
+        .contextMenu {
+            Button("Notes", action: onNotes)
+            MoveTaskMenu(task: task)
+        }
     }
 }
 
