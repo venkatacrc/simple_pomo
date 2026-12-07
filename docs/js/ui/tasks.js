@@ -1,7 +1,8 @@
 import {
-  state, AREAS, categoriesFor, setCompleted, setActive, plannedDayRange, orderedNotes, notesLog, sameDay,
+  state, AREAS, presetById, categoriesFor, getTask, setCompleted, setActive, plannedDayRange, orderedNotes, notesLog, sameDay,
 } from '../core.js';
-import { esc, register, badge, ICONS, fmtShort, toast, app } from './common.js';
+import * as timer from '../timer.js';
+import { esc, register, badge, timerPill, ICONS, fmtShort, toast, app } from './common.js';
 import { openTaskSheet, openNotesSheet, openTaskMenu } from './sheets.js';
 
 const filter = { cat: 'All', showCompleted: false };
@@ -42,7 +43,7 @@ function taskRow(t) {
     <button class="check ${t.isCompleted ? 'on' : ''}" data-act="task-toggle" data-id="${t.id}" aria-label="${t.isCompleted ? 'Mark not done' : 'Mark done'}">${t.isCompleted ? ICONS.check : ''}</button>
     <div class="grow" data-act="task-edit" data-id="${t.id}">
       <div class="t-title">${esc(t.title)}${t.isPlanned ? ` <span class="plan-tag">📅 ${esc(planSpan(t))}</span>` : ''}</div>
-      <div class="t-meta">${badge(t.category)}<span class="pill">${t.completedPomodoros}/${t.estimatedPomodoros} 🍅</span>
+      <div class="t-meta">${badge(t.category)}<span class="pill">${t.completedPomodoros}/${t.estimatedPomodoros} 🍅</span>${timerPill(presetById(t.timerPreset))}
         ${preview ? `<span class="preview">${esc(preview)}</span>` : ''}</div>
     </div>
     <button class="icon-btn ${hasNotes ? 'has' : ''}" data-act="notes" data-id="${t.id}" aria-label="Notes">${ICONS.note}</button>
@@ -92,6 +93,7 @@ export function init({ goTab }) {
     'task-pick': ({ id }) => {
       if (state.activeTaskId === id) { setActive(null); return; }
       setActive(id);
+      timer.applyTaskPreset(getTask(id));
       toast('Active task set');
       goTab('focus');
     },

@@ -191,4 +191,14 @@ final class PomodoroTimer: ObservableObject {
             configurePhase(phase, reset: true)
         }
     }
+
+    /// Applies the task's chosen timer preset (if any) to settings and updates
+    /// the idle timer to match.
+    func applyPresetIfNeeded(for task: PomoTask?) {
+        guard let preset = task?.timerPreset, let store else { return }
+        var settings = store.settings
+        settings.apply(preset)
+        store.updateSettings(settings)
+        refreshForSettingsChange()
+    }
 }

@@ -98,6 +98,9 @@ struct PomoTask: Identifiable, Codable, Equatable, Hashable {
     var isPlanned: Bool = false
     /// Set when another app handed this task over (e.g. `coach:<step>`), so it can find it again.
     var ref: String? = nil
+    /// Optional timer preset selected for this task (e.g. when planning).
+    /// `nil` means keep whatever timer durations are currently active.
+    var timerPreset: TimerPreset? = nil
 
     /// Inclusive day span for planning. Single-day tasks return one date.
     var plannedDayRange: ClosedRange<Date>? {
@@ -120,6 +123,17 @@ struct PomoTask: Identifiable, Codable, Equatable, Hashable {
         guard let end = plannedDayRange?.upperBound else { return false }
         let cal = Calendar.current
         return cal.startOfDay(for: end) >= cal.startOfDay(for: date)
+    }
+
+    /// Focus time this task is expected to take: estimate × its timer's focus
+    /// length (or the currently active focus length when no preset is set).
+    func plannedFocusMinutes(defaultFocusMinutes: Int) -> Int {
+        Self.plannedFocusMinutes(estimate: estimatedPomodoros, preset: timerPreset, defaultFocusMinutes: defaultFocusMinutes)
+    }
+
+    /// Same math for a task that's still being drafted.
+    static func plannedFocusMinutes(estimate: Int, preset: TimerPreset?, defaultFocusMinutes: Int) -> Int {
+        estimate * (preset?.focusMinutes ?? defaultFocusMinutes)
     }
 
     /// Human-readable log used by Reports and PDF export.
@@ -159,7 +173,7 @@ extension PomoTask {
     private enum CodingKeys: String, CodingKey {
         case id, title, category, area, estimatedPomodoros, completedPomodoros
         case notes, noteEntries, isCompleted, isArchived, createdAt
-        case plannedFor, plannedUntil, isPlanned, ref
+        case plannedFor, plannedUntil, isPlanned, ref, timerPreset
     }
 
     init(from decoder: Decoder) throws {
@@ -179,6 +193,7 @@ extension PomoTask {
         plannedUntil = try c.decodeIfPresent(Date.self, forKey: .plannedUntil)
         isPlanned = try c.decodeIfPresent(Bool.self, forKey: .isPlanned) ?? false
         ref = try c.decodeIfPresent(String.self, forKey: .ref)
+        timerPreset = try c.decodeIfPresent(String.self, forKey: .timerPreset).flatMap(TimerPreset.init(rawValue:))
         migrateLegacyNotesIfNeeded()
     }
 }

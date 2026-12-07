@@ -4,12 +4,14 @@ import SwiftUI
 /// actually completed (focus sessions) over the selected week.
 struct PlanView: View {
     @EnvironmentObject var store: DataStore
+    @EnvironmentObject var timer: PomodoroTimer
     @State private var weekOffset: Int = 0
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var showingAdd = false
     @State private var draftTitle = ""
     @State private var draftCategory = "Work"
     @State private var draftEstimate = 1
+    @State private var draftTimerPreset: TimerPreset? = nil
     @State private var draftDay = Date()
     @State private var draftUntil = Date()
     @State private var draftNotes = ""
@@ -55,12 +57,8 @@ struct PlanView: View {
 
     private var weekRange: ClosedRange<Date> {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        let comps = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today)
-        let thisWeekStart = cal.date(from: comps) ?? today
-        let start = cal.date(byAdding: .weekOfYear, value: weekOffset, to: thisWeekStart) ?? thisWeekStart
-        let end = cal.date(byAdding: .day, value: 7, to: start)!.addingTimeInterval(-1)
-        return start...end
+        let shifted = cal.date(byAdding: .weekOfYear, value: weekOffset, to: Date()) ?? Date()
+        return cal.weekRange(containing: shifted)
     }
 
     private var weekDays: [Date] {
@@ -69,11 +67,20 @@ struct PlanView: View {
         return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
     }
 
-    private var weekLabel: String {
-        let start = weekRange.lowerBound
-        let end = Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start
-        let fmt = Date.FormatStyle().month(.abbreviated).day()
-        return "\(start.formatted(fmt)) – \(end.formatted(fmt))"
+    /// Planned focus load for the week containing the draft's start day, plus
+    /// what the draft would add (zero until it has a title).
+    private var draftWeekSummary: PlannedFocusSummary {
+        let week = Calendar.current.weekRange(containing: draftDay)
+        let isDrafting = !draftTitle.trimmingCharacters(in: .whitespaces).isEmpty
+        let adding = PomoTask.plannedFocusMinutes(
+            estimate: draftEstimate, preset: draftTimerPreset,
+            defaultFocusMinutes: store.settings.focusMinutes
+        )
+        return PlannedFocusSummary(
+            title: "Week of \(FocusDuration.weekLabel(week))",
+            focus: store.plannedFocus(in: week, area: store.settings.activeArea),
+            adding: isDrafting ? Double(adding) : 0
+        )
     }
 
     private var plannedThisWeek: [PomoTask] {
@@ -105,13 +112,7 @@ struct PlanView: View {
             }
             Spacer()
             Button {
-                draftDay = Date()
-                draftUntil = Date()
-                draftMultiDay = false
-                draftTitle = ""
-                draftNotes = ""
-                draftEstimate = 1
-                draftCategory = store.settings.categories(for: store.settings.activeArea).first ?? store.settings.activeArea.label
+                resetDraft(for: Date())
                 showingAdd = true
             } label: {
                 Label("Plan a task", systemImage: "plus.circle.fill")
@@ -139,7 +140,7 @@ struct PlanView: View {
                 Text(weekOffset == 0 ? "This week" : weekOffset == -1 ? "Last week" : weekOffset == 1 ? "Next week" : "Week")
                     .font(.headline)
                     .foregroundStyle(.white)
-                Text(weekLabel)
+                Text(FocusDuration.weekLabel(weekRange))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -200,6 +201,7 @@ struct PlanView: View {
                         .labelsHidden()
                         .colorScheme(.dark)
                 }
+                quickTimerMenu
                 Stepper("\(draftEstimate) 🍅", value: $draftEstimate, in: 1...20)
                     .foregroundStyle(.white)
                     .frame(maxWidth: 110)
@@ -208,6 +210,8 @@ struct PlanView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.white.opacity(0.25))
             }
+            draftWeekSummary
+                .colorScheme(.dark)
             Text("Tip: turn on Multi-day to schedule one task across several days (e.g. Mon→Wed).")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.45))
@@ -219,6 +223,61 @@ struct PlanView: View {
         )
     }
 
+    private var quickTimerMenu: some View {
+        Menu {
+            Button {
+                draftTimerPreset = nil
+            } label: {
+                if draftTimerPreset == nil {
+                    Label("Default (current timer)", systemImage: "checkmark")
+                } else {
+                    Text("Default (current timer)")
+                }
+            }
+            Divider()
+            ForEach(TimerPreset.allCases) { preset in
+                Button {
+                    draftTimerPreset = preset
+                } label: {
+                    let label = "\(preset.title) — \(preset.focusMinutes)/\(preset.shortBreakMinutes) min"
+                    if draftTimerPreset == preset {
+                        Label(label, systemImage: "checkmark")
+                    } else {
+                        Text(label)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: draftTimerPreset?.symbol ?? "timer")
+                    .font(.caption)
+                Text(draftTimerPreset?.subtitle ?? "Timer")
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(draftTimerPreset == nil ? .white.opacity(0.75) : .white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(draftTimerPreset == nil ? Color.white.opacity(0.10) : Color.white.opacity(0.22))
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(draftTimerPreset.map { "Timer: \($0.title) (\($0.focusMinutes)m focus / \($0.shortBreakMinutes)m break)" } ?? "Choose a timer preset for this planned task")
+    }
+
+    private func resetDraft(for day: Date) {
+        draftDay = day
+        draftUntil = day
+        draftMultiDay = false
+        draftTitle = ""
+        draftNotes = ""
+        draftEstimate = 1
+        draftTimerPreset = nil
+        draftCategory = store.settings.categories(for: store.settings.activeArea).first ?? store.settings.activeArea.label
+    }
+
     private func quickAdd() {
         let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -228,12 +287,14 @@ struct PlanView: View {
             estimatedPomodoros: draftEstimate
         )
         task.area = store.settings.activeArea
+        task.timerPreset = draftTimerPreset
         task.appendNote(draftNotes)
         let end = draftMultiDay ? max(draftUntil, draftDay) : draftDay
         store.planTask(task, from: draftDay, until: end)
         draftTitle = ""
         draftNotes = ""
         draftEstimate = 1
+        draftTimerPreset = nil
         draftMultiDay = false
         draftUntil = draftDay
     }
@@ -346,6 +407,9 @@ struct PlanView: View {
                     Text("\(task.estimatedPomodoros) 🍅")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.white.opacity(0.7))
+                    if let preset = task.timerPreset {
+                        TimerPresetBadge(preset: preset)
+                    }
                     if !task.notesLog.isEmpty {
                         Text(task.notesLog)
                             .font(.caption2)
@@ -529,6 +593,11 @@ struct PlanView: View {
             if plannedCount > 0 {
                 ProgressView(value: Double(doneCount), total: Double(max(plannedCount, 1)))
                     .tint(.green)
+                PlannedFocusSummary(
+                    title: "Planned focus time",
+                    focus: store.plannedFocus(in: weekRange, area: store.settings.activeArea)
+                )
+                .colorScheme(.dark)
             }
 
             if rows.isEmpty {
@@ -587,6 +656,9 @@ struct PlanView: View {
                         Text(span)
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.cyan.opacity(0.9))
+                    }
+                    if let preset = task?.timerPreset {
+                        TimerPresetBadge(preset: preset)
                     }
                     if let task {
                         Button {
@@ -655,7 +727,7 @@ struct PlanView: View {
                 .frame(width: 50)
                 .foregroundStyle(.white.opacity(0.85))
 
-            Text(formatMinutes(row.actualMinutes))
+            Text(FocusDuration.short(row.actualMinutes))
                 .monospacedDigit()
                 .frame(width: 60)
                 .foregroundStyle(.white.opacity(0.85))
@@ -733,10 +805,13 @@ struct PlanView: View {
     /// is logged against it (title, category, notes, and estimates included).
     private func startWorking(onTaskId id: UUID) {
         store.activeTaskId = id
-        if let task = store.tasks.first(where: { $0.id == id }), task.isCompleted {
-            var t = task
-            t.isCompleted = false
-            store.updateTask(t)
+        if let task = store.tasks.first(where: { $0.id == id }) {
+            timer.applyPresetIfNeeded(for: task)
+            if task.isCompleted {
+                var t = task
+                t.isCompleted = false
+                store.updateTask(t)
+            }
         }
     }
 
@@ -799,7 +874,7 @@ struct PlanView: View {
             }
             Spacer(minLength: 0)
             Button {
-                draftDay = day
+                resetDraft(for: day)
                 showingAdd = true
             } label: {
                 Label("Add", systemImage: "plus")
@@ -848,6 +923,8 @@ struct PlanView: View {
                     DatePicker("Ends", selection: $draftUntil, in: draftDay..., displayedComponents: .date)
                 }
                 Stepper("Estimated pomodoros: \(draftEstimate)", value: $draftEstimate, in: 1...20)
+                TimerPresetFormPicker(selection: $draftTimerPreset)
+                draftWeekSummary
                 VStack(alignment: .leading) {
                     Text("Notes").font(.caption).foregroundStyle(.secondary)
                     TextEditor(text: $draftNotes)
@@ -869,14 +946,6 @@ struct PlanView: View {
         .padding(20)
         .frame(minWidth: 440, minHeight: 420)
     }
-
-    private func formatMinutes(_ minutes: Double) -> String {
-        let total = Int(minutes.rounded())
-        if total < 60 { return "\(total)m" }
-        let h = total / 60
-        let m = total % 60
-        return m == 0 ? "\(h)h" : "\(h)h\(m)m"
-    }
 }
 
 // MARK: - Edit planned task
@@ -886,6 +955,7 @@ private struct EditPlannedTaskSheet: View {
     @State private var area: LifeArea
     @State private var category: String
     @State private var estimate: Int
+    @State private var timerPreset: TimerPreset?
     @State private var newNote: String = ""
     @State private var start: Date
     @State private var end: Date
@@ -903,6 +973,7 @@ private struct EditPlannedTaskSheet: View {
         _area = State(initialValue: task.area)
         _category = State(initialValue: task.category)
         _estimate = State(initialValue: task.estimatedPomodoros)
+        _timerPreset = State(initialValue: task.timerPreset)
         _newNote = State(initialValue: "")
         let startDay = task.plannedFor ?? Date()
         let endDay = task.plannedUntil ?? startDay
@@ -933,6 +1004,7 @@ private struct EditPlannedTaskSheet: View {
                     ForEach(allCategories, id: \.self) { Text($0).tag($0) }
                 }
                 Stepper("Planned pomodoros: \(estimate)", value: $estimate, in: 1...40)
+                TimerPresetFormPicker(selection: $timerPreset)
                 Toggle("Spans multiple days", isOn: $multiDay)
                 DatePicker(multiDay ? "Starts" : "Day", selection: $start, displayedComponents: .date)
                 if multiDay {
@@ -979,6 +1051,7 @@ private struct EditPlannedTaskSheet: View {
         t.area = area
         t.category = category
         t.estimatedPomodoros = estimate
+        t.timerPreset = timerPreset
         t.appendNote(newNote)
         t.isPlanned = true
         let cal = Calendar.current

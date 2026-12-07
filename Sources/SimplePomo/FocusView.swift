@@ -430,6 +430,7 @@ struct FocusView: View {
 
 private struct QuickTaskRow: View {
     @EnvironmentObject var store: DataStore
+    @EnvironmentObject var timer: PomodoroTimer
     let task: PomoTask
     var onNotes: () -> Void = {}
 
@@ -448,7 +449,12 @@ private struct QuickTaskRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title)
                     .foregroundStyle(.white)
-                CategoryBadge(name: task.category)
+                HStack(spacing: 6) {
+                    CategoryBadge(name: task.category)
+                    if let preset = task.timerPreset {
+                        TimerPresetBadge(preset: preset)
+                    }
+                }
             }
             Spacer()
             Text("\(task.completedPomodoros)/\(task.estimatedPomodoros)")
@@ -463,7 +469,12 @@ private struct QuickTaskRow: View {
             .help("Add or read notes without starting this task")
 
             Button {
-                store.activeTaskId = isActive ? nil : task.id
+                if isActive {
+                    store.activeTaskId = nil
+                } else {
+                    store.activeTaskId = task.id
+                    timer.applyPresetIfNeeded(for: task)
+                }
             } label: {
                 Image(systemName: isActive ? "target" : "arrow.right.circle")
                     .foregroundStyle(.white)
@@ -540,5 +551,30 @@ struct CategoryBadge: View {
         ]
         let h = abs(name.hashValue) % palette.count
         return palette[h]
+    }
+}
+
+// MARK: - Timer preset UI helpers
+
+struct TimerPresetBadge: View {
+    let preset: TimerPreset
+    var body: some View {
+        Label(preset.subtitle, systemImage: preset.symbol)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.8))
+            .help("\(preset.title): \(preset.focusMinutes)m focus / \(preset.shortBreakMinutes)m break")
+    }
+}
+
+struct TimerPresetFormPicker: View {
+    @Binding var selection: TimerPreset?
+    var body: some View {
+        Picker("Timer", selection: $selection) {
+            Text("Default (current timer)").tag(TimerPreset?.none)
+            ForEach(TimerPreset.allCases) { preset in
+                Text("\(preset.title) — \(preset.focusMinutes)/\(preset.shortBreakMinutes) min")
+                    .tag(Optional(preset))
+            }
+        }
     }
 }

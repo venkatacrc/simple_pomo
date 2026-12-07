@@ -13,10 +13,7 @@ struct WeeklyEffortCard: View {
     }
 
     private var week: ClosedRange<Date> {
-        let cal = Calendar.current
-        let interval = cal.dateInterval(of: .weekOfYear, for: Date())
-            ?? DateInterval(start: cal.startOfDay(for: Date()), duration: 7 * 86_400)
-        return interval.start...interval.end.addingTimeInterval(-1)
+        Calendar.current.weekRange(containing: Date())
     }
 
     private func minutes(in area: LifeArea) -> Double {
@@ -50,18 +47,17 @@ struct WeeklyEffortCard: View {
         let total = list.reduce(0) { $0 + $1.minutes }
         let count = list.reduce(0) { $0 + $1.sessions }
         let maxMinutes = max(1, list.map(\.minutes).max() ?? 1)
-        let fmt = Date.FormatStyle().month(.abbreviated).day()
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text("This week · \(area.label)")
                     .font(.headline)
                     .foregroundStyle(.white)
-                Text("\(week.lowerBound.formatted(fmt)) – \(week.upperBound.formatted(fmt))")
+                Text(FocusDuration.weekLabel(week))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.55))
                 Spacer()
-                Text("\(Self.format(total)) · \(count) 🍅")
+                Text("\(FocusDuration.short(total)) · \(count) 🍅")
                     .font(.callout.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white)
             }
@@ -80,7 +76,7 @@ struct WeeklyEffortCard: View {
                             }
                         }
                         .frame(height: 8)
-                        Text(row.minutes > 0 ? Self.format(row.minutes) : "—")
+                        Text(row.minutes > 0 ? FocusDuration.short(row.minutes) : "—")
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.white.opacity(row.minutes > 0 ? 0.95 : 0.4))
                             .frame(width: 62, alignment: .trailing)
@@ -92,7 +88,7 @@ struct WeeklyEffortCard: View {
                 }
             }
 
-            Text("\(other.label) this week: \(Self.format(minutes(in: other)))")
+            Text("\(other.label) this week: \(FocusDuration.short(minutes(in: other)))")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.5))
         }
@@ -102,13 +98,6 @@ struct WeeklyEffortCard: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white.opacity(0.07))
         )
-    }
-
-    private static func format(_ minutes: Double) -> String {
-        let total = Int(minutes.rounded())
-        if total < 60 { return "\(total)m" }
-        let h = total / 60, m = total % 60
-        return m == 0 ? "\(h)h" : "\(h)h\(m)m"
     }
 }
 

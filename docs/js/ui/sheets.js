@@ -2,13 +2,14 @@
 // editor / group, and the task action menu.
 
 import {
-  state, AREAS, categoriesFor, getTask, newTask, addTask, updateTask, deleteTask, setCompleted,
+  state, AREAS, PRESETS, categoriesFor, getTask, newTask, addTask, updateTask, deleteTask, setCompleted,
   appendNoteTo, appendNote, planTask, unplanTask, orderedNotes, plannedDayRange, startOfDay, sameDay,
   setActive, upsertSession, deleteSession, manualSession, durationMinutes, inferArea, toISO,
-  notesLog, save, moveTask, relocateSessions,
+  notesLog, save, moveTask, relocateSessions, weekRangeFor, plannedFocus, plannedFocusMinutes,
 } from '../core.js';
+import * as timer from '../timer.js';
 import {
-  $, $$, esc, openSheet, toast, badge, fmtDateTime, fmtShort, fmtTime, fmtDay, fmtMinutes,
+  $, $$, esc, openSheet, toast, badge, fmtDateTime, fmtShort, fmtTime, fmtDay, fmtMinutes, focusLoad,
   dateToInput, inputToDate, ICONS,
 } from './common.js';
 
@@ -19,6 +20,10 @@ const catOptions = (area, sel) => {
   if (sel && !list.includes(sel)) list.push(sel);
   return list.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
 };
+const timerOptions = (sel) => [
+  `<option value="" ${!sel ? 'selected' : ''}>Default (current)</option>`,
+  ...PRESETS.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.title)} (${p.f}/${p.s} min)</option>`),
+].join('');
 
 // ─────────────────────────── Task editor ───────────────────────────
 
@@ -37,6 +42,7 @@ export function openTaskSheet(opts = {}) {
   const startDay = range ? range.start : startOfDay(opts.day || new Date());
   const endDay = range ? range.end : startDay;
   const multi = !sameDay(startDay, endDay);
+  const timer0 = existing ? existing.timerPreset : (opts.timerPreset || '');
 
   const prior = existing && orderedNotes(existing).length
     ? `<div class="notes-list small">${orderedNotes(existing).map((n) =>
@@ -46,15 +52,19 @@ export function openTaskSheet(opts = {}) {
   openSheet({
     title: existing ? 'Edit task' : (opts.plan ? 'Plan a task' : 'New task'),
     body: `
-      <label class="fld">Title<input id="ts-title" type="text" placeholder="What needs doing?" value="${esc(existing?.title || '')}" autocomplete="off"></label>
+      <label class="fld">Title<input id="ts-title" type="text" placeholder="What needs doing?" value="${esc(existing?.title || opts.title || '')}" autocomplete="off"></label>
       <div class="two">
         <label class="fld">Area<select id="ts-area">${areaOptions(area0)}</select></label>
         <label class="fld">Category<select id="ts-cat">${catOptions(area0, cat0)}</select></label>
       </div>
       <label class="fld">New category <span class="hint">(optional, added to the chosen area)</span>
         <input id="ts-newcat" type="text" placeholder="e.g. Finance" autocomplete="off"></label>
-      <label class="fld">Estimated pomodoros
-        <input id="ts-est" type="number" inputmode="numeric" min="1" max="40" value="${existing?.estimatedPomodoros ?? 1}"></label>
+      <div class="two">
+        <label class="fld">Estimated pomodoros
+          <input id="ts-est" type="number" inputmode="numeric" min="1" max="40" value="${existing?.estimatedPomodoros ?? 1}"></label>
+        <label class="fld">Timer
+          <select id="ts-timer">${timerOptions(timer0)}</select></label>
+      </div>
 
       <label class="switch-row"><span>Plan on a date</span><input id="ts-plan" type="checkbox" ${planOn ? 'checked' : ''}></label>
       <div id="ts-plan-fields" class="${planOn ? '' : 'hidden'}">
@@ -63,6 +73,7 @@ export function openTaskSheet(opts = {}) {
           <label class="fld ${multi ? '' : 'dim'}" id="ts-end-wrap">Ends<input id="ts-end" type="date" value="${dateToInput(endDay)}" ${multi ? '' : 'disabled'}></label>
         </div>
         <label class="switch-row"><span>Spans multiple days</span><input id="ts-multi" type="checkbox" ${multi ? 'checked' : ''}></label>
+        <div id="ts-load" aria-live="polite"></div>
       </div>
 
       <div class="fld">Notes <span class="hint">(append-only — earlier notes are kept)</span>
@@ -76,6 +87,15 @@ export function openTaskSheet(opts = {}) {
     onMount(sheet) {
       const el = sheet.el;
       const q = (s) => $(s, el);
+      const readEst = () => Math.min(40, Math.max(1, parseInt(q('#ts-est').value, 10) || 1));
+      // Live "how full is that week?" preview; the task itself is excluded so edits don't double count.
+      const drawLoad = () => {
+        const range = weekRangeFor(inputToDate(q('#ts-start').value));
+        const adding = plannedFocusMinutes({ estimatedPomodoros: readEst(), timerPreset: q('#ts-timer').value || null });
+        q('#ts-load').innerHTML = focusLoad(`Week of ${fmtShort(range.start)}`, plannedFocus(range, q('#ts-area').value, existing?.id), adding);
+      };
+      drawLoad();
+      ['#ts-est', '#ts-timer', '#ts-area', '#ts-start'].forEach((s) => q(s).addEventListener('input', drawLoad));
       q('#ts-area').addEventListener('change', () => {
         q('#ts-cat').innerHTML = catOptions(q('#ts-area').value, null);
       });
@@ -108,10 +128,11 @@ export function openTaskSheet(opts = {}) {
           state.settings[key] = [...state.settings[key].filter((c) => c !== newCat), newCat];
           state.settings[other] = state.settings[other].filter((c) => c !== newCat);
         }
-        const est = Math.min(40, Math.max(1, parseInt(q('#ts-est').value, 10) || 1));
-        const t = existing || newTask({ title, category, area, estimatedPomodoros: est });
+        const est = readEst();
+        const timerPreset = q('#ts-timer').value || null;
+        const t = existing || newTask({ title, category, area, estimatedPomodoros: est, timerPreset });
         const oldArea = t.area;
-        t.title = title; t.area = area; t.category = category; t.estimatedPomodoros = est;
+        t.title = title; t.area = area; t.category = category; t.estimatedPomodoros = est; t.timerPreset = timerPreset;
         if (existing) relocateSessions(t, oldArea, area, category); // changing area is a move: bring logged time along
         appendNoteTo(t, q('#ts-note').value);
         if (!existing) addTask(t); else updateTask(t);
@@ -209,7 +230,7 @@ export function openTaskMenu(taskId, { goFocus } = {}) {
         if (k === 'edit') openTaskSheet({ taskId });
         else if (k === 'notes') openNotesSheet(taskId);
         else if (k === 'move') openMoveSheet(taskId);
-        else if (k === 'start') { setActive(taskId); goFocus?.(); }
+        else if (k === 'start') { setActive(taskId); timer.applyTaskPreset(t); goFocus?.(); }
         else if (k === 'plan') { planTask(t, new Date()); toast('Planned for today'); }
         else if (k === 'unplan') unplanTask(taskId);
         else if (k === 'done') setCompleted(taskId, true);

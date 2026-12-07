@@ -29,6 +29,7 @@ export const PRESETS = [
   { id: 'deepWork',     title: 'Deep Work', f: 90,  s: 20, l: 30 },
   { id: 'marathon',     title: 'Marathon',  f: 120, s: 25, l: 40 },
 ];
+export const presetById = (id) => PRESETS.find((p) => p.id === id) || null;
 
 export const AREAS = { work: { label: 'Work' }, personal: { label: 'Personal' } };
 const PERSONAL_NAMES = new Set([
@@ -76,6 +77,12 @@ export function weekInfo(d, weekStart = 0) {
   const w1 = startOfWeek(new Date(year, 0, 1), weekStart);
   const week = Math.round((start - w1) / (7 * 864e5)) + 1;
   return { start, end, week, year };
+}
+
+/** Whole week containing `d` (start of first day → end of day 7), honoring the week-start pref. */
+export function weekRangeFor(d, weekStart = state.prefs.weekStart || 0) {
+  const start = startOfWeek(d, weekStart);
+  return { start, end: endOfDay(addDays(start, 6)) };
 }
 
 // ───────────────────────────── Walmart fiscal calendar ─────────────────────────────
@@ -222,6 +229,7 @@ export function normalizeTask(r) {
     plannedUntil: r.plannedUntil ? toDate(r.plannedUntil) : null,
     isPlanned: !!r.isPlanned,
     ref: r.ref ? String(r.ref) : null,
+    timerPreset: presetById(r.timerPreset)?.id || null,
   };
   if (!t.noteEntries.length && t.notes.trim()) {
     t.noteEntries = [{ id: uuid(), text: t.notes.trim(), createdAt: t.createdAt }];
@@ -259,6 +267,7 @@ export function exportData() {
       plannedUntil: t.plannedUntil ? toISO(t.plannedUntil) : undefined,
       isPlanned: t.isPlanned,
       ref: t.ref || undefined,
+      timerPreset: t.timerPreset || undefined,
     })),
     sessions: state.sessions.map((x) => ({
       id: x.id, taskId: x.taskId || undefined, taskTitle: x.taskTitle, category: x.category,
@@ -362,8 +371,8 @@ export function removeCategory(name, area) {
 export const getTask = (id) => state.tasks.find((t) => t.id === id) || null;
 export const activeTask = () => (state.activeTaskId ? getTask(state.activeTaskId) : null);
 
-export function newTask({ title, category, area, estimatedPomodoros = 1 }) {
-  return normalizeTask({ title, category, area, estimatedPomodoros, createdAt: toISO(new Date()) });
+export function newTask({ title, category, area, estimatedPomodoros = 1, timerPreset = null }) {
+  return normalizeTask({ title, category, area, estimatedPomodoros, timerPreset, createdAt: toISO(new Date()) });
 }
 
 export function notesLog(t) {
@@ -544,6 +553,29 @@ export const durationMinutes = (s) => Math.max(0, (s.endedAt - s.startedAt) / 60
 
 export function focusSessionsIn(range, area) {
   return state.sessions.filter((s) => s.phase === 'focus' && (!area || s.area === area) && inRange(s, range));
+}
+
+// ── planned focus load ──
+
+/** Expected focus time: estimate × the preset's focus length (or the current timer's). */
+export const plannedFocusMinutes = ({ estimatedPomodoros, timerPreset }) =>
+  estimatedPomodoros * (presetById(timerPreset)?.f ?? state.settings.focusMinutes);
+
+/**
+ * Planned focus load over a range (usually a week) so you can see how much more fits.
+ * `excludeId` leaves out a task being edited so a preview doesn't count it twice.
+ */
+export function plannedFocus(range, area, excludeId = null) {
+  const total = { pomodoros: 0, planned: 0, logged: 0, left: 0 };
+  for (const t of plannedTasksIn(range, area)) {
+    if (t.id === excludeId) continue;
+    const planned = plannedFocusMinutes(t), logged = focusMinutes(t, range);
+    total.pomodoros += t.estimatedPomodoros;
+    total.planned += planned;
+    total.logged += logged;
+    total.left += t.isCompleted ? 0 : Math.max(0, planned - logged);
+  }
+  return total;
 }
 
 export function recordSession(s) { state.sessions.push(s); save(); }

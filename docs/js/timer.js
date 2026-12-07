@@ -2,8 +2,8 @@
 // it stays accurate when the phone throttles or suspends the page.
 
 import {
-  state, PHASES, uuid, getTask, activeTask, incrementCompleted, recordSession,
-  categoriesFor, AREAS, SOUNDS,
+  state, PHASES, PRESETS, uuid, getTask, activeTask, incrementCompleted, recordSession,
+  categoriesFor, AREAS, SOUNDS, updateSettings,
 } from './core.js';
 
 const LS = 'simplepomo.timer.v1';
@@ -110,6 +110,14 @@ export function refreshForSettings() {
     persist();
     emit('state');
   }
+}
+
+/** Apply a task's chosen timer preset (if any) to settings and refresh the idle timer. */
+export function applyTaskPreset(task) {
+  const p = task?.timerPreset && PRESETS.find((x) => x.id === task.timerPreset);
+  if (!p) return;
+  updateSettings({ focusMinutes: p.f, shortBreakMinutes: p.s, longBreakMinutes: p.l });
+  refreshForSettings();
 }
 
 function freeze() {

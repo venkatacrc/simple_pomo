@@ -88,6 +88,18 @@ export function fmtMinutes(minutes) {
   const h = Math.floor(total / 60), m = total % 60;
   return m === 0 ? `${h}h` : `${h}h${m}m`;
 }
+
+/** Planned focus readout (from core.plannedFocus); `adding` previews a task being drafted. */
+export function focusLoad(title, f, adding = 0) {
+  return `<div class="focus-load">
+    <span class="fl-title">${esc(title)}</span>
+    <span><b>${fmtMinutes(f.planned)}</b> planned</span>
+    <span><b>${f.pomodoros}</b> ${f.pomodoros === 1 ? 'pomo' : 'pomos'}</span>
+    <span><b>${fmtMinutes(f.logged)}</b> logged</span>
+    <span><b>${fmtMinutes(f.left)}</b> left</span>
+    ${adding > 0 ? `<span class="fl-add">+${fmtMinutes(adding)} → ${fmtMinutes(f.planned + adding)}</span>` : ''}
+  </div>`;
+}
 export const fmtDay = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 export const fmtShort = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 export const fmtDateTime = (d) =>
@@ -109,6 +121,9 @@ export function catColor(name) {
 }
 export const badge = (name) =>
   `<span class="badge" style="--c:${catColor(name)}">${esc(name || 'Uncategorized')}</span>`;
+export const timerPill = (preset) => (preset
+  ? `<span class="pill" title="${esc(preset.title)}: ${preset.f}m focus / ${preset.s}m break">⏱ ${preset.f}/${preset.s}</span>`
+  : '');
 
 export const ICONS = {
   timer: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5"/></svg>',

@@ -1,11 +1,11 @@
 import {
-  state, PHASES, PHASE_ORDER, PRESETS, AREAS, categoriesFor, activeTask, setActiveTask, setActive,
+  state, PHASES, PHASE_ORDER, PRESETS, presetById, AREAS, categoriesFor, getTask, activeTask, setActiveTask, setActive,
   appendNote, orderedNotes, setCompleted, updateSettings, walmartFiscal, seasonClock, SEASONS, rgb,
   weekInfo, endOfDay, focusSessionsIn, durationMinutes,
 } from '../core.js';
 import * as timer from '../timer.js';
 import {
-  $, esc, register, badge, ICONS, fmtDateTime, fmtShort, fmtMinutes, toast,
+  $, esc, register, badge, timerPill, ICONS, fmtDateTime, fmtShort, fmtMinutes, toast,
 } from './common.js';
 import { openNotesSheet, openTaskMenu } from './sheets.js';
 
@@ -167,7 +167,7 @@ function upNext() {
     return `<div class="row ${on ? 'active' : ''}">
         <button class="check" data-act="up-done" data-id="${t.id}" aria-label="Mark done"></button>
         <div class="grow"><div class="t-title">${esc(t.title)}</div>
-          <div class="t-meta">${badge(t.category)}<span class="pill">${t.completedPomodoros}/${t.estimatedPomodoros} 🍅</span></div></div>
+          <div class="t-meta">${badge(t.category)}<span class="pill">${t.completedPomodoros}/${t.estimatedPomodoros} 🍅</span>${timerPill(presetById(t.timerPreset))}</div></div>
         <button class="icon-btn ${orderedNotes(t).length ? 'has' : ''}" data-act="notes" data-id="${t.id}" aria-label="Notes">${ICONS.note}</button>
         <button class="icon-btn ${on ? 'on' : ''}" data-act="up-pick" data-id="${t.id}" aria-label="${on ? 'Active' : 'Make active'}">${on ? ICONS.target : ICONS.play}</button>
         <button class="icon-btn" data-act="up-menu" data-id="${t.id}" aria-label="More">${ICONS.more}</button>
@@ -304,7 +304,11 @@ export function init() {
     't-skip': () => timer.skip(),
     notes: ({ id }) => openNotesSheet(id),
     'up-done': ({ id }) => setCompleted(id, true),
-    'up-pick': ({ id }) => { setActive(state.activeTaskId === id ? null : id); },
+    'up-pick': ({ id }) => {
+      if (state.activeTaskId === id) { setActive(null); return; }
+      setActive(id);
+      timer.applyTaskPreset(getTask(id));
+    },
     'up-menu': ({ id }) => openTaskMenu(id),
   });
 }

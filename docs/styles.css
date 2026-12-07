@@ -274,7 +274,17 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: #fff; flex: no
 .day-chip.today b { text-decoration: underline; text-underline-offset: 3px; }
 .day-chip.sel { background: #fff; color: #222; }
 .day-chip.sel small, .day-chip.sel em { color: #555; }
-.quick-add { display: flex; gap: 6px; margin-top: 10px; }
+.quick-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+.quick-add input { flex: 1 1 180px; min-width: 0; }
+.quick-add select { flex: 0 1 auto; width: auto; min-width: 132px; min-height: 36px; padding: 6px 26px 6px 10px; font-size: 14px; }
+
+/* planned focus load (Plan quick-add + task sheet) */
+.focus-load { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; padding: 8px 12px;
+  border-radius: 12px; background: var(--field); font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.focus-load b { color: var(--fg); }
+.focus-load .fl-title { flex-basis: 100%; font-size: 12px; }
+#ts-load { margin-bottom: 12px; } /* match .fld spacing inside the task sheet */
+.focus-load .fl-add { padding: 2px 8px; border-radius: 999px; background: var(--card-2); color: var(--fg); font-weight: 600; }
 
 /* ───────── reports ───────── */
 .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }

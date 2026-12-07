@@ -1,6 +1,6 @@
 // Stale-while-revalidate service worker: opens instantly/offline, updates in the background.
 // Bump VERSION to force old caches to be dropped.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `simple-pomo-${VERSION}`;
 const CORE = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',

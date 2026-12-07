@@ -1,18 +1,16 @@
 import {
-  state, AREAS, categoriesFor, newTask, addTask, planTask, setCompleted, setActive, getTask, orderedNotes,
+  state, AREAS, PRESETS, presetById, categoriesFor, newTask, addTask, planTask, setCompleted, setActive, getTask, orderedNotes,
   notesLog, plannedTasksIn, plannedTasksOn, focusSessionCount, focusMinutes, focusSessionsIn, planWindowOpen,
-  startOfDay, endOfDay, addDays, sameDay, weekInfo,
+  startOfDay, addDays, sameDay, weekInfo, weekRangeFor, plannedFocus, plannedFocusMinutes,
 } from '../core.js';
-import { esc, register, badge, ICONS, fmtShort, fmtMinutes, toast, app } from './common.js';
+import * as timer from '../timer.js';
+import { $, esc, register, badge, timerPill, ICONS, fmtShort, fmtMinutes, focusLoad, toast, app } from './common.js';
 import { openTaskSheet, openNotesSheet } from './sheets.js';
 
-const view = { weekOffset: 0, selectedDay: startOfDay(new Date()), quickTitle: '' };
+const view = { weekOffset: 0, selectedDay: startOfDay(new Date()), quickTitle: '', quickTimer: '' };
 
 const weekStart = () => state.prefs.weekStart || 0;
-function weekRange() {
-  const base = addDays(weekInfo(new Date(), weekStart()).start, view.weekOffset * 7);
-  return { start: base, end: endOfDay(addDays(base, 6)) };
-}
+const weekRange = () => weekRangeFor(addDays(new Date(), view.weekOffset * 7));
 const weekDays = () => { const { start } = weekRange(); return [...Array(7)].map((_, i) => addDays(start, i)); };
 
 function moveWeek(delta) {
@@ -94,11 +92,12 @@ function dayChips() {
 function dailyRow(t) {
   const active = state.activeTaskId === t.id;
   const notes = orderedNotes(t);
+  const preset = presetById(t.timerPreset);
   return `
   <div class="row ${active ? 'active' : ''}">
     <div class="grow">
       <div class="t-title ${t.isCompleted ? 'strike' : ''}">${esc(t.title)}${active ? ' <span class="active-tag">ACTIVE</span>' : ''}</div>
-      <div class="t-meta">${badge(t.category)}<span class="pill">${t.estimatedPomodoros} 🍅</span>
+      <div class="t-meta">${badge(t.category)}<span class="pill">${t.estimatedPomodoros} 🍅</span>${timerPill(preset)}
         ${notes.length ? `<span class="preview">${esc(notesLog(t).split('\n').pop().replace(/^\[[^\]]*\]\s*/, ''))}</span>` : ''}</div>
     </div>
     <button class="icon-btn ${notes.length ? 'has' : ''}" data-act="notes" data-id="${t.id}" aria-label="Notes">${ICONS.note}</button>
@@ -122,9 +121,14 @@ function dailySection() {
     ${dayChips()}
     ${tasks.length ? `<div class="list">${tasks.map(dailyRow).join('')}</div>`
       : '<p class="empty">Nothing planned for this day. Add a task below, or pick another day.</p>'}
+    <div id="planLoad" aria-live="polite">${quickLoadHTML()}</div>
     <div class="quick-add">
       <input id="planQuick" data-input="plan-quick" data-enter="plan-quick-add" type="text" enterkeyhint="done"
         placeholder="Plan for ${esc(fmtShort(day))}…" value="${esc(view.quickTitle)}" autocomplete="off">
+      <select id="planQuickTimer" data-change="plan-quick-timer" aria-label="Timer">
+        <option value="" ${!view.quickTimer ? 'selected' : ''}>Default timer</option>
+        ${PRESETS.map((p) => `<option value="${p.id}" ${p.id === view.quickTimer ? 'selected' : ''}>${p.f}/${p.s} · ${esc(p.title)}</option>`).join('')}
+      </select>
       <button class="btn primary sm" data-act="plan-quick-add">Add</button>
       <button class="btn sm" data-act="plan-more" aria-label="More options">More…</button>
     </div>
@@ -147,6 +151,7 @@ function comparisonSection() {
           <div class="t-title">${esc(r.title)}</div>
           <div class="t-meta">${badge(r.category)}
             ${r.planned ? `<span class="pill">plan ${r.est} 🍅</span>` : ''}
+            ${r.task ? timerPill(presetById(r.task.timerPreset)) : ''}
             <span class="pill">done ${r.n}</span><span class="pill">${fmtMinutes(r.m)}</span></div>
         </div>
         <span class="status ${STATUS[r.status].cls}">${STATUS[r.status].label}</span>
@@ -174,19 +179,35 @@ export function render() {
 
 // ───────────── actions ─────────────
 
-function quickAdd() {
-  const title = view.quickTitle.trim();
-  if (!title) return;
+/** The task quick-add would create right now (single source for preview + add). */
+function quickDraft() {
   const area = state.settings.activeArea;
-  const t = newTask({ title, category: categoriesFor(area)[0], area });
+  return newTask({ title: view.quickTitle.trim(), category: categoriesFor(area)[0], area, timerPreset: view.quickTimer || null });
+}
+
+/** Planned focus for the viewed week, previewing the quick-add draft once it has a title. */
+function quickLoadHTML() {
+  const draft = quickDraft();
+  const adding = draft.title ? plannedFocusMinutes(draft) : 0;
+  return focusLoad('Planned this week', plannedFocus(weekRange(), state.settings.activeArea), adding);
+}
+
+// Typing must not re-render (it would steal focus), so patch just the readout.
+const refreshQuickLoad = () => { const el = $('#planLoad'); if (el) el.innerHTML = quickLoadHTML(); };
+
+function quickAdd() {
+  const t = quickDraft();
+  if (!t.title) return;
   addTask(t);
   planTask(t, view.selectedDay);
   view.quickTitle = '';
+  view.quickTimer = '';
   toast(`Planned for ${fmtShort(view.selectedDay)}`);
 }
 
 export function init({ goTab }) {
-  register('input', { 'plan-quick': (_, el) => { view.quickTitle = el.value; } });
+  register('input', { 'plan-quick': (_, el) => { view.quickTitle = el.value; refreshQuickLoad(); } });
+  register('change', { 'plan-quick-timer': (_, el) => { view.quickTimer = el.value; refreshQuickLoad(); } });
   register('enter', { 'plan-quick-add': quickAdd });
   register('click', {
     'wk-prev': () => moveWeek(-1),
@@ -194,7 +215,10 @@ export function init({ goTab }) {
     'wk-today': () => { view.weekOffset = 0; view.selectedDay = startOfDay(new Date()); app.render(); },
     'day-pick': ({ d }) => { view.selectedDay = startOfDay(new Date(Number(d))); app.render(); },
     'plan-new': () => openTaskSheet({ plan: true, day: view.selectedDay }),
-    'plan-more': () => openTaskSheet({ plan: true, day: view.selectedDay }),
+    'plan-more': () => openTaskSheet({
+      plan: true, day: view.selectedDay, title: view.quickTitle, timerPreset: view.quickTimer || null,
+      onDone: (t) => { if (t) { view.quickTitle = ''; view.quickTimer = ''; } },
+    }),
     'plan-quick-add': quickAdd,
     'plan-edit': ({ id }) => openTaskSheet({ taskId: id }),
     'plan-done': ({ id, v }) => setCompleted(id, v === '1'),
@@ -203,6 +227,7 @@ export function init({ goTab }) {
       if (!t) return;
       if (t.isCompleted) setCompleted(id, false);
       setActive(id);
+      timer.applyTaskPreset(t);
       toast(`Active: ${t.title}`);
       goTab('focus');
     },

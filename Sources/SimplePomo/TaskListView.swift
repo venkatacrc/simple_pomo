@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TaskListView: View {
     @EnvironmentObject var store: DataStore
+    @EnvironmentObject var timer: PomodoroTimer
     @State private var showingAdd = false
     @State private var editingTask: PomoTask?
     @State private var filterCategory: String = "All"
@@ -90,7 +91,14 @@ struct TaskListView: View {
                     ForEach(filteredTasks) { task in
                         TaskRow(task: task,
                                 isActive: store.activeTaskId == task.id,
-                                onSelect: { store.activeTaskId = store.activeTaskId == task.id ? nil : task.id },
+                                onSelect: {
+                                    if store.activeTaskId == task.id {
+                                        store.activeTaskId = nil
+                                    } else {
+                                        store.activeTaskId = task.id
+                                        timer.applyPresetIfNeeded(for: task)
+                                    }
+                                },
                                 onToggle: { store.toggleCompleted(task) },
                                 onEdit: { editingTask = task },
                                 onNotes: { notesTask = task },
@@ -165,6 +173,9 @@ private struct TaskRow: View {
                 }
                 HStack(spacing: 8) {
                     CategoryBadge(name: task.category)
+                    if let preset = task.timerPreset {
+                        TimerPresetBadge(preset: preset)
+                    }
                     if !task.notesLog.isEmpty {
                         Text(task.notesLog)
                             .lineLimit(1)
@@ -256,6 +267,7 @@ private struct TaskEditor: View {
     @State private var area: LifeArea
     @State private var category: String
     @State private var estimated: Int
+    @State private var timerPreset: TimerPreset?
     @State private var newNote: String = ""
     @State private var newCategory: String = ""
 
@@ -267,6 +279,7 @@ private struct TaskEditor: View {
         _area = State(initialValue: startingArea)
         _category = State(initialValue: task?.category ?? "Work")
         _estimated = State(initialValue: task?.estimatedPomodoros ?? 1)
+        _timerPreset = State(initialValue: task?.timerPreset)
         _newNote = State(initialValue: "")
         _newCategory = State(initialValue: "")
     }
@@ -304,6 +317,7 @@ private struct TaskEditor: View {
                     .disabled(newCategory.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 Stepper("Estimated pomodoros: \(estimated)", value: $estimated, in: 1...20)
+                TimerPresetFormPicker(selection: $timerPreset)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Notes (append-only)").font(.caption).foregroundStyle(.secondary)
                     if let original, !original.orderedNoteEntries.isEmpty {
@@ -364,6 +378,7 @@ private struct TaskEditor: View {
         t.area = area
         t.category = category
         t.estimatedPomodoros = estimated
+        t.timerPreset = timerPreset
         t.appendNote(newNote)
         onSave(t)
         // Changing the area here is a move too: bring the task's logged time along.

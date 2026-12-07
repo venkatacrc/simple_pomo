@@ -289,6 +289,22 @@ final class DataStore: ObservableObject {
         }
     }
 
+    /// Planned focus load for one area over a range (usually a week), so you can
+    /// see how much more fits. `excluding` leaves out a task being edited so it
+    /// isn't counted twice in a preview.
+    func plannedFocus(in range: ClosedRange<Date>, area: LifeArea, excluding excludedId: UUID? = nil) -> PlannedFocus {
+        plannedTasks(in: range)
+            .filter { $0.area == area && $0.id != excludedId }
+            .reduce(into: PlannedFocus()) { total, task in
+                let planned = Double(task.plannedFocusMinutes(defaultFocusMinutes: settings.focusMinutes))
+                let logged = focusMinutes(for: task, in: range)
+                total.pomodoros += task.estimatedPomodoros
+                total.plannedMinutes += planned
+                total.loggedMinutes += logged
+                total.remainingMinutes += task.isCompleted ? 0 : max(0, planned - logged)
+            }
+    }
+
     /// Focus minutes logged for a task (by id or matching title) in a date range.
     func focusMinutes(for task: PomoTask, in range: ClosedRange<Date>) -> Double {
         sessions
