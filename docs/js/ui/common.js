@@ -89,16 +89,36 @@ export function fmtMinutes(minutes) {
   return m === 0 ? `${h}h` : `${h}h${m}m`;
 }
 
-/** Planned focus readout (from core.plannedFocus); `adding` previews a task being drafted. */
-export function focusLoad(title, f, adding = 0) {
-  return `<div class="focus-load">
-    <span class="fl-title">${esc(title)}</span>
-    <span><b>${fmtMinutes(f.planned)}</b> planned</span>
-    <span><b>${f.pomodoros}</b> ${f.pomodoros === 1 ? 'pomo' : 'pomos'}</span>
-    <span><b>${fmtMinutes(f.logged)}</b> logged</span>
-    <span><b>${fmtMinutes(f.left)}</b> left</span>
-    ${adding > 0 ? `<span class="fl-add">+${fmtMinutes(adding)} → ${fmtMinutes(f.planned + adding)}</span>` : ''}
-  </div>`;
+/** Thin planned-vs-target bar with "of 20h · 6h free" (or "2h over"). */
+function capacity(planned, target) {
+  const free = target - planned, over = free < 0;
+  return `<div class="fl-cap ${over ? 'over' : ''}">
+    <div class="bar"><i style="width:${Math.min(100, (planned / target) * 100)}%"></i></div>
+    <span>of ${fmtMinutes(target)} · ${fmtMinutes(Math.abs(free))} ${over ? 'over' : 'free'}</span></div>`;
+}
+
+/**
+ * Planned focus readout; `rows` from core.plannedFocusRows ({ label, focus, target }).
+ * `adding` previews a drafted task on every row (flagged when it would exceed the target).
+ */
+export function focusLoad(title, rows, adding = 0) {
+  const row = ({ label, focus: f, target }) => {
+    const overAfter = target && f.planned + adding > target;
+    return `
+    <div class="fl-row">
+      <span class="fl-label">${esc(label)}</span>
+      <span><b>${fmtMinutes(f.planned)}</b> planned</span>
+      <span><b>${f.pomodoros}</b> ${f.pomodoros === 1 ? 'pomo' : 'pomos'}</span>
+      <span><b>${fmtMinutes(f.logged)}</b> logged</span>
+      <span><b>${fmtMinutes(f.left)}</b> left</span>
+      ${adding > 0 ? `<span class="fl-add ${overAfter ? 'over' : ''}">+${fmtMinutes(adding)} → ${fmtMinutes(f.planned + adding)}${overAfter ? ' · over target' : ''}</span>` : ''}
+      ${target ? capacity(f.planned, target) : ''}
+    </div>`;
+  };
+  const hint = rows[0] && !rows[0].target
+    ? `<div class="fl-hint">No weekly target for ${esc(rows[0].label)}. <button class="link" data-act="open-settings">Set one…</button></div>`
+    : '';
+  return `<div class="focus-load"><div class="fl-title">${esc(title)}</div>${rows.map(row).join('')}${hint}</div>`;
 }
 export const fmtDay = (d) => d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 export const fmtShort = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });

@@ -387,6 +387,28 @@ struct AppSettings: Equatable {
     var personalCategories: [String] = ["Personal", "Reading", "Health"]
     /// Which lane the app is showing. Tasks, plans, focus lists, and reports follow this.
     var activeArea: LifeArea = .work
+    /// Weekly focus target per area, in minutes. 0 means no target.
+    var workWeeklyTargetMinutes: Int = 0
+    var personalWeeklyTargetMinutes: Int = 0
+
+    func weeklyTargetMinutes(for area: LifeArea) -> Int {
+        area == .work ? workWeeklyTargetMinutes : personalWeeklyTargetMinutes
+    }
+
+    mutating func setWeeklyTargetMinutes(_ minutes: Int, for area: LifeArea) {
+        let clamped = max(0, minutes)
+        switch area {
+        case .work: workWeeklyTargetMinutes = clamped
+        case .personal: personalWeeklyTargetMinutes = clamped
+        }
+    }
+
+    /// Sum of the area targets, but only when every area has one: otherwise the
+    /// total would be compared against planned time it doesn't cover.
+    var totalWeeklyTargetMinutes: Int? {
+        let targets = LifeArea.allCases.map(weeklyTargetMinutes(for:))
+        return targets.contains(0) ? nil : targets.reduce(0, +)
+    }
 
     func categories(for area: LifeArea) -> [String] {
         let list = area == .work ? workCategories : personalCategories
@@ -443,6 +465,7 @@ extension AppSettings: Codable {
         case focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery
         case autoStartBreaks, autoStartPomodoros, playSound, soundName
         case categories, workCategories, personalCategories, activeArea
+        case workWeeklyTargetMinutes, personalWeeklyTargetMinutes
     }
 
     init(from decoder: Decoder) throws {
@@ -456,6 +479,8 @@ extension AppSettings: Codable {
         playSound = try c.decodeIfPresent(Bool.self, forKey: .playSound) ?? true
         soundName = try c.decodeIfPresent(String.self, forKey: .soundName) ?? "Glass"
         activeArea = try c.decodeIfPresent(LifeArea.self, forKey: .activeArea) ?? .work
+        workWeeklyTargetMinutes = max(0, try c.decodeIfPresent(Int.self, forKey: .workWeeklyTargetMinutes) ?? 0)
+        personalWeeklyTargetMinutes = max(0, try c.decodeIfPresent(Int.self, forKey: .personalWeeklyTargetMinutes) ?? 0)
 
         let storedWork = try c.decodeIfPresent([String].self, forKey: .workCategories)
         let storedPersonal = try c.decodeIfPresent([String].self, forKey: .personalCategories)
@@ -485,6 +510,8 @@ extension AppSettings: Codable {
         try c.encode(workCategories, forKey: .workCategories)
         try c.encode(personalCategories, forKey: .personalCategories)
         try c.encode(activeArea, forKey: .activeArea)
+        try c.encode(workWeeklyTargetMinutes, forKey: .workWeeklyTargetMinutes)
+        try c.encode(personalWeeklyTargetMinutes, forKey: .personalWeeklyTargetMinutes)
     }
 }
 

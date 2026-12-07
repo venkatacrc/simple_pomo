@@ -36,40 +36,102 @@ enum FocusDuration {
     }
 }
 
-/// One-line "how full is this week?" readout for the Plan screen. Pass
-/// `adding` to preview the effect of a task that's being drafted.
+extension LifeArea {
+    /// "Work + Personal", derived so a new area shows up automatically.
+    static var allAreasLabel: String { allCases.map(\.label).joined(separator: " + ") }
+}
+
+/// "How full is this week?" readout for the Plan screen: one row per scope
+/// (e.g. the active area, then all areas). Pass `adding` to preview the effect
+/// of a task that's being drafted; it applies to every row. Rows with a weekly
+/// target also show how much planned time still fits.
 /// Uses semantic colors: force `.colorScheme(.dark)` on dark glass cards.
 struct PlannedFocusSummary: View {
+    struct Row: Identifiable {
+        let label: String
+        let focus: PlannedFocus
+        /// Weekly focus target in minutes, when one is set.
+        var target: Double? = nil
+        var id: String { label }
+    }
+
     let title: String
-    let focus: PlannedFocus
+    let rows: [Row]
     var adding: Double = 0
 
+    /// True when there's anything to say: planned work, or a target to fill.
+    var hasPlansOrTargets: Bool { rows.contains { $0.focus.pomodoros > 0 || $0.target != nil } }
+
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "gauge.with.dots.needle.50percent")
-                .foregroundStyle(.secondary)
-            Text(title)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            stat(FocusDuration.short(focus.plannedMinutes), "planned")
-            dot
-            stat("\(focus.pomodoros)", focus.pomodoros == 1 ? "pomo" : "pomos")
-            dot
-            stat(FocusDuration.short(focus.loggedMinutes), "logged")
-            dot
-            stat(FocusDuration.short(focus.remainingMinutes), "left")
-            if adding > 0 {
-                Text("+\(FocusDuration.short(adding)) → \(FocusDuration.short(focus.plannedMinutes + adding))")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.primary.opacity(0.15)))
-                    .help("Planned focus for this week once you add this task")
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "gauge.with.dots.needle.50percent")
+                Text(title)
+            }
+            .foregroundStyle(.secondary)
+            ForEach(rows) { row in
+                rowView(row)
+            }
+            if let first = rows.first, first.target == nil {
+                HStack(spacing: 4) {
+                    Text("No weekly target for \(first.label).")
+                        .foregroundStyle(.secondary)
+                    SettingsLink { Text("Set one…") }
+                        .buttonStyle(.link)
+                }
             }
         }
         .font(.caption.monospacedDigit())
         .accessibilityElement(children: .combine)
+    }
+
+    private func rowView(_ row: Row) -> some View {
+        let focus = row.focus
+        let isOverAfterAdding = row.target.map { focus.plannedMinutes + adding > $0 } ?? false
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(row.label)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 110, alignment: .leading)
+                stat(FocusDuration.short(focus.plannedMinutes), "planned")
+                dot
+                stat("\(focus.pomodoros)", focus.pomodoros == 1 ? "pomo" : "pomos")
+                dot
+                stat(FocusDuration.short(focus.loggedMinutes), "logged")
+                dot
+                stat(FocusDuration.short(focus.remainingMinutes), "left")
+                Spacer(minLength: 8)
+                if adding > 0 {
+                    Text("+\(FocusDuration.short(adding)) → \(FocusDuration.short(focus.plannedMinutes + adding))")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(isOverAfterAdding ? Color.orange : Color.primary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill((isOverAfterAdding ? Color.orange : Color.primary).opacity(0.15)))
+                        .help(isOverAfterAdding
+                              ? "Adding this task puts \(row.label) over its weekly target"
+                              : "\(row.label) planned focus for this week once you add this task")
+                }
+            }
+            if let target = row.target {
+                capacity(planned: focus.plannedMinutes, target: target)
+                    .padding(.leading, 118)
+            }
+        }
+    }
+
+    /// Thin planned-vs-target bar with "of 20h · 6h free" (or "2h over").
+    private func capacity(planned: Double, target: Double) -> some View {
+        let free = target - planned
+        let isOver = free < 0
+        return HStack(spacing: 8) {
+            ProgressView(value: min(planned, target), total: target)
+                .tint(isOver ? .orange : .green)
+                .frame(maxWidth: 160)
+            Text("of \(FocusDuration.short(target)) · \(FocusDuration.short(abs(free))) \(isOver ? "over" : "free")")
+                .foregroundStyle(isOver ? Color.orange : Color.secondary)
+        }
     }
 
     private var dot: some View {

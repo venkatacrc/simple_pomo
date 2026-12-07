@@ -1,6 +1,6 @@
 import {
   state, AREAS, SOUNDS, updateSettings, updatePrefs, addCategory, removeCategory, exportData, importData,
-  resetSessions, resetTasks, saveNow,
+  resetSessions, resetTasks, saveNow, weeklyTargetMinutes, setWeeklyTargetMinutes, ALL_AREAS_LABEL,
 } from '../core.js';
 import { refreshForSettings, playSound, unlockAudio } from '../timer.js';
 import { esc, register, openSheet, toast, $ } from './common.js';
@@ -14,6 +14,11 @@ const numRow = (label, key, min, max) => `
 const switchRow = (label, kind, key, on, hint = '') => `
   <label class="switch-row"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span>
     <input type="checkbox" data-change="set-bool" data-kind="${kind}" data-k="${key}" ${on ? 'checked' : ''}></label>`;
+// Whole hours in the UI, stored as minutes like every other duration; 0 = no target.
+const targetRow = (area) => `
+  <label class="field-row"><span>${AREAS[area].label}</span>
+    <input type="number" inputmode="numeric" min="0" max="80" placeholder="off"
+      value="${weeklyTargetMinutes(area) ? weeklyTargetMinutes(area) / 60 : ''}" data-change="set-target" data-area="${area}"></label>`;
 
 function catSection(area) {
   const list = area === 'work' ? state.settings.workCategories : state.settings.personalCategories;
@@ -40,6 +45,11 @@ function body() {
     ${numRow('Long break every N focus', 'longBreakEvery', 2, 12)}
     ${switchRow('Auto-start breaks', 'settings', 'autoStartBreaks', s.autoStartBreaks)}
     ${switchRow('Auto-start focus', 'settings', 'autoStartPomodoros', s.autoStartPomodoros)}
+  </section>
+
+  <section><h4>Weekly focus targets (hours)</h4>
+    <p class="muted small">The Plan screen shows how much planned time still fits. Leave blank for no target. The ${ALL_AREAS_LABEL} total needs a target for every area.</p>
+    ${Object.keys(AREAS).map(targetRow).join('')}
   </section>
 
   <section><h4>Alerts</h4>
@@ -132,6 +142,11 @@ export function init() {
       el.value = v;
       updateSettings({ [k]: v });
       refreshForSettings();
+    },
+    'set-target': ({ area }, el) => {
+      const hours = Math.max(0, Math.min(80, Math.round(Number(el.value) || 0)));
+      el.value = hours || '';
+      setWeeklyTargetMinutes(area, hours * 60);
     },
     'set-bool': ({ kind, k }, el) => {
       if (kind === 'prefs') updatePrefs({ [k]: el.checked }); else updateSettings({ [k]: el.checked });

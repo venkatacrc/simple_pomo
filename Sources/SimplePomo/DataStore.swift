@@ -289,12 +289,12 @@ final class DataStore: ObservableObject {
         }
     }
 
-    /// Planned focus load for one area over a range (usually a week), so you can
-    /// see how much more fits. `excluding` leaves out a task being edited so it
-    /// isn't counted twice in a preview.
-    func plannedFocus(in range: ClosedRange<Date>, area: LifeArea, excluding excludedId: UUID? = nil) -> PlannedFocus {
+    /// Planned focus load over a range (usually a week), so you can see how much
+    /// more fits. `area: nil` totals every area. `excluding` leaves out a task
+    /// being edited so it isn't counted twice in a preview.
+    func plannedFocus(in range: ClosedRange<Date>, area: LifeArea?, excluding excludedId: UUID? = nil) -> PlannedFocus {
         plannedTasks(in: range)
-            .filter { $0.area == area && $0.id != excludedId }
+            .filter { (area == nil || $0.area == area) && $0.id != excludedId }
             .reduce(into: PlannedFocus()) { total, task in
                 let planned = Double(task.plannedFocusMinutes(defaultFocusMinutes: settings.focusMinutes))
                 let logged = focusMinutes(for: task, in: range)

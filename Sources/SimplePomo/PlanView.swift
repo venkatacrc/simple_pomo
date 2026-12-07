@@ -67,8 +67,8 @@ struct PlanView: View {
         return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
     }
 
-    /// Planned focus load for the week containing the draft's start day, plus
-    /// what the draft would add (zero until it has a title).
+    /// Planned focus for the week containing the draft's start day, plus what
+    /// the draft would add (zero until it has a title).
     private var draftWeekSummary: PlannedFocusSummary {
         let week = Calendar.current.weekRange(containing: draftDay)
         let isDrafting = !draftTitle.trimmingCharacters(in: .whitespaces).isEmpty
@@ -76,11 +76,21 @@ struct PlanView: View {
             estimate: draftEstimate, preset: draftTimerPreset,
             defaultFocusMinutes: store.settings.focusMinutes
         )
-        return PlannedFocusSummary(
-            title: "Week of \(FocusDuration.weekLabel(week))",
-            focus: store.plannedFocus(in: week, area: store.settings.activeArea),
-            adding: isDrafting ? Double(adding) : 0
-        )
+        return focusSummary("Week of \(FocusDuration.weekLabel(week))", week: week, adding: isDrafting ? Double(adding) : 0)
+    }
+
+    /// The active area's planned focus for `week`, then the all-areas total, each
+    /// against its weekly target when one is set.
+    private func focusSummary(_ title: String, week: ClosedRange<Date>, adding: Double = 0) -> PlannedFocusSummary {
+        let settings = store.settings
+        let area = settings.activeArea
+        let areaTarget = settings.weeklyTargetMinutes(for: area)
+        return PlannedFocusSummary(title: title, rows: [
+            .init(label: area.label, focus: store.plannedFocus(in: week, area: area),
+                  target: areaTarget > 0 ? Double(areaTarget) : nil),
+            .init(label: LifeArea.allAreasLabel, focus: store.plannedFocus(in: week, area: nil),
+                  target: settings.totalWeeklyTargetMinutes.map(Double.init)),
+        ], adding: adding)
     }
 
     private var plannedThisWeek: [PomoTask] {
@@ -578,6 +588,7 @@ struct PlanView: View {
         let missedCount = rows.filter { $0.status == .missed }.count
         let upcomingCount = rows.filter { $0.status == .upcoming }.count
         let unplannedCount = rows.filter { $0.status == .unplanned }.count
+        let weekSummary = focusSummary("Planned focus time", week: weekRange)
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -593,11 +604,11 @@ struct PlanView: View {
             if plannedCount > 0 {
                 ProgressView(value: Double(doneCount), total: Double(max(plannedCount, 1)))
                     .tint(.green)
-                PlannedFocusSummary(
-                    title: "Planned focus time",
-                    focus: store.plannedFocus(in: weekRange, area: store.settings.activeArea)
-                )
-                .colorScheme(.dark)
+            }
+
+            if weekSummary.hasPlansOrTargets {
+                weekSummary
+                    .colorScheme(.dark)
             }
 
             if rows.isEmpty {

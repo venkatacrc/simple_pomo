@@ -1,7 +1,7 @@
 import {
   state, AREAS, PRESETS, presetById, categoriesFor, newTask, addTask, planTask, setCompleted, setActive, getTask, orderedNotes,
   notesLog, plannedTasksIn, plannedTasksOn, focusSessionCount, focusMinutes, focusSessionsIn, planWindowOpen,
-  startOfDay, addDays, sameDay, weekInfo, weekRangeFor, plannedFocus, plannedFocusMinutes,
+  startOfDay, addDays, sameDay, weekInfo, weekRangeFor, plannedFocusRows, plannedFocusMinutes,
 } from '../core.js';
 import * as timer from '../timer.js';
 import { $, esc, register, badge, timerPill, ICONS, fmtShort, fmtMinutes, focusLoad, toast, app } from './common.js';
@@ -189,7 +189,7 @@ function quickDraft() {
 function quickLoadHTML() {
   const draft = quickDraft();
   const adding = draft.title ? plannedFocusMinutes(draft) : 0;
-  return focusLoad('Planned this week', plannedFocus(weekRange(), state.settings.activeArea), adding);
+  return focusLoad('Planned this week', plannedFocusRows(weekRange(), state.settings.activeArea), adding);
 }
 
 // Typing must not re-render (it would steal focus), so patch just the readout.

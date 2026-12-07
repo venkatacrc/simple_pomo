@@ -32,6 +32,8 @@ export const PRESETS = [
 export const presetById = (id) => PRESETS.find((p) => p.id === id) || null;
 
 export const AREAS = { work: { label: 'Work' }, personal: { label: 'Personal' } };
+/** "Work + Personal", derived so a new area shows up automatically. */
+export const ALL_AREAS_LABEL = Object.values(AREAS).map((a) => a.label).join(' + ');
 const PERSONAL_NAMES = new Set([
   'personal', 'reading', 'health', 'home', 'family', 'hobby', 'life', 'errands', 'fitness',
 ]);
@@ -165,6 +167,8 @@ export const defaultSettings = () => ({
   workCategories: ['Work', 'Study', 'Side Project'],
   personalCategories: ['Personal', 'Reading', 'Health'],
   activeArea: 'work',
+  // Weekly focus target per area, in minutes; 0 means no target.
+  workWeeklyTargetMinutes: 0, personalWeeklyTargetMinutes: 0,
 });
 
 export const defaultPrefs = () => ({ keepAwake: true, vibrate: true, weekStart: 0 });
@@ -195,6 +199,9 @@ export function normalizeSettings(r = {}) {
   }
   for (const k of ['autoStartBreaks', 'autoStartPomodoros', 'playSound']) {
     if (typeof r[k] === 'boolean') s[k] = r[k];
+  }
+  for (const k of ['workWeeklyTargetMinutes', 'personalWeeklyTargetMinutes']) {
+    if (Number.isFinite(r[k]) && r[k] >= 0) s[k] = Math.round(r[k]);
   }
   if (typeof r.soundName === 'string') s.soundName = r.soundName;
   if (r.activeArea === 'work' || r.activeArea === 'personal') s.activeArea = r.activeArea;
@@ -281,6 +288,7 @@ export function exportData() {
       playSound: s.playSound, soundName: s.soundName,
       workCategories: s.workCategories, personalCategories: s.personalCategories,
       activeArea: s.activeArea,
+      workWeeklyTargetMinutes: s.workWeeklyTargetMinutes, personalWeeklyTargetMinutes: s.personalWeeklyTargetMinutes,
     },
   };
 }
@@ -563,7 +571,8 @@ export const plannedFocusMinutes = ({ estimatedPomodoros, timerPreset }) =>
 
 /**
  * Planned focus load over a range (usually a week) so you can see how much more fits.
- * `excludeId` leaves out a task being edited so a preview doesn't count it twice.
+ * A falsy `area` totals every area. `excludeId` leaves out a task being edited so a
+ * preview doesn't count it twice.
  */
 export function plannedFocus(range, area, excludeId = null) {
   const total = { pomodoros: 0, planned: 0, logged: 0, left: 0 };
@@ -577,6 +586,26 @@ export function plannedFocus(range, area, excludeId = null) {
   }
   return total;
 }
+
+/** Weekly focus target for an area in minutes (0 = none). */
+const targetKey = (area) => `${area}WeeklyTargetMinutes`;
+export const weeklyTargetMinutes = (area) => state.settings[targetKey(area)] || 0;
+export const setWeeklyTargetMinutes = (area, minutes) => updateSettings({ [targetKey(area)]: Math.max(0, Math.round(minutes)) });
+
+/**
+ * Sum of the area targets, but only when every area has one: otherwise the total
+ * would be compared against planned time it doesn't cover.
+ */
+export function totalWeeklyTargetMinutes() {
+  const targets = Object.keys(AREAS).map(weeklyTargetMinutes);
+  return targets.includes(0) ? null : targets.reduce((a, b) => a + b, 0);
+}
+
+/** Rows for the focus-load readout: the given area, then all areas combined, each with its target. */
+export const plannedFocusRows = (range, area, excludeId = null) => [
+  { label: AREAS[area].label, focus: plannedFocus(range, area, excludeId), target: weeklyTargetMinutes(area) || null },
+  { label: ALL_AREAS_LABEL, focus: plannedFocus(range, null, excludeId), target: totalWeeklyTargetMinutes() },
+];
 
 export function recordSession(s) { state.sessions.push(s); save(); }
 export function upsertSession(s) {

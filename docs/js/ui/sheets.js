@@ -5,7 +5,7 @@ import {
   state, AREAS, PRESETS, categoriesFor, getTask, newTask, addTask, updateTask, deleteTask, setCompleted,
   appendNoteTo, appendNote, planTask, unplanTask, orderedNotes, plannedDayRange, startOfDay, sameDay,
   setActive, upsertSession, deleteSession, manualSession, durationMinutes, inferArea, toISO,
-  notesLog, save, moveTask, relocateSessions, weekRangeFor, plannedFocus, plannedFocusMinutes,
+  notesLog, save, moveTask, relocateSessions, weekRangeFor, plannedFocusRows, plannedFocusMinutes,
 } from '../core.js';
 import * as timer from '../timer.js';
 import {
@@ -92,7 +92,7 @@ export function openTaskSheet(opts = {}) {
       const drawLoad = () => {
         const range = weekRangeFor(inputToDate(q('#ts-start').value));
         const adding = plannedFocusMinutes({ estimatedPomodoros: readEst(), timerPreset: q('#ts-timer').value || null });
-        q('#ts-load').innerHTML = focusLoad(`Week of ${fmtShort(range.start)}`, plannedFocus(range, q('#ts-area').value, existing?.id), adding);
+        q('#ts-load').innerHTML = focusLoad(`Week of ${fmtShort(range.start)}`, plannedFocusRows(range, q('#ts-area').value, existing?.id), adding);
       };
       drawLoad();
       ['#ts-est', '#ts-timer', '#ts-area', '#ts-start'].forEach((s) => q(s).addEventListener('input', drawLoad));

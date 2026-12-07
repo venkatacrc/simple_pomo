@@ -37,6 +37,18 @@ struct SettingsView: View {
         )
     }
 
+    /// Whole hours in the UI; stored as minutes like every other duration.
+    private func targetHoursBinding(_ area: LifeArea) -> Binding<Int> {
+        Binding(
+            get: { store.settings.weeklyTargetMinutes(for: area) / 60 },
+            set: { hours in
+                var settings = store.settings
+                settings.setWeeklyTargetMinutes(hours * 60, for: area)
+                store.updateSettings(settings)
+            }
+        )
+    }
+
     // MARK: - Timer
 
     private var timerSettings: some View {
@@ -60,6 +72,18 @@ struct SettingsView: View {
                         value: settingsBinding.longBreakMinutes, in: 1...60)
                 Stepper("Long break every: \(store.settings.longBreakEvery) pomodoros",
                         value: settingsBinding.longBreakEvery, in: 2...10)
+            }
+            Section {
+                ForEach(LifeArea.allCases) { area in
+                    let hours = store.settings.weeklyTargetMinutes(for: area) / 60
+                    Stepper("\(area.label): \(hours == 0 ? "off" : "\(hours)h")",
+                            value: targetHoursBinding(area), in: 0...80)
+                }
+            } header: {
+                Text("Weekly focus targets")
+            } footer: {
+                Text("The Plan screen shows how much planned time still fits. The Work + Personal total needs a target for every area.")
+                    .foregroundStyle(.secondary)
             }
             Section("Auto-start") {
                 Toggle("Auto-start breaks", isOn: settingsBinding.autoStartBreaks)

@@ -11,6 +11,9 @@ A native macOS Pomodoro timer with tasks, categories and rich reports — inspir
   "set as active" selection. Quick-task list on the focus screen.
 - **Categories** are first-class — assign per task, filter the task list,
   and drive the reporting breakdown.
+- **Weekly plan capacity** — planned focus time (estimate × timer) per week for the
+  active area and Work + Personal combined, with a live preview while adding a task.
+  Optional weekly focus targets (Settings) show how much still fits or how far over you are.
 - **Reports** with Swift Charts:
   - Toggle between **Day / Week / Month / Quarter**.
   - Stacked bar chart of focus minutes by category over time.
