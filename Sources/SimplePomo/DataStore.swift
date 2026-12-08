@@ -237,17 +237,10 @@ final class DataStore: ObservableObject {
         save()
     }
 
-    func planTask(_ task: PomoTask, from start: Date, until end: Date? = nil) {
+    /// Plan a task on every day from `start` to `end`, minus any `skipped` days.
+    func planTask(_ task: PomoTask, from start: Date, until end: Date? = nil, skipping skipped: Set<Date> = []) {
         var t = task
-        let cal = Calendar.current
-        let startDay = cal.startOfDay(for: start)
-        let endDay = cal.startOfDay(for: end ?? start)
-        t.isPlanned = true
-        t.plannedFor = min(startDay, endDay)
-        t.plannedUntil = max(startDay, endDay)
-        if t.plannedFor == t.plannedUntil {
-            t.plannedUntil = nil  // single-day stays compact in storage
-        }
+        t.setPlan(from: start, until: end ?? start, skipping: skipped)
         if let idx = tasks.firstIndex(where: { $0.id == t.id }) {
             tasks[idx] = t
         } else {
@@ -263,9 +256,14 @@ final class DataStore: ObservableObject {
 
     func unplanTask(_ task: PomoTask) {
         guard let idx = tasks.firstIndex(where: { $0.id == task.id }) else { return }
-        tasks[idx].isPlanned = false
-        tasks[idx].plannedFor = nil
-        tasks[idx].plannedUntil = nil
+        tasks[idx].clearPlan()
+        save()
+    }
+
+    /// Mark one day of a multi-day plan done (or not), independent of pomodoros left.
+    func setDayDone(_ task: PomoTask, on day: Date, done: Bool) {
+        guard let idx = tasks.firstIndex(where: { $0.id == task.id }) else { return }
+        tasks[idx].setDayDone(done, on: day)
         save()
     }
 
@@ -275,15 +273,9 @@ final class DataStore: ObservableObject {
             .sorted { ($0.plannedFor ?? .distantPast) < ($1.plannedFor ?? .distantPast) }
     }
 
-    /// Tasks whose plan overlaps the given range (e.g. a week).
+    /// Tasks with at least one planned day inside the given range (e.g. a week).
     func plannedTasks(in range: ClosedRange<Date>) -> [PomoTask] {
-        let cal = Calendar.current
-        let rangeStart = cal.startOfDay(for: range.lowerBound)
-        let rangeEnd = cal.startOfDay(for: range.upperBound)
-        return tasks.filter { task in
-            guard task.isPlanned, !task.isArchived, let span = task.plannedDayRange else { return false }
-            return span.lowerBound <= rangeEnd && span.upperBound >= rangeStart
-        }
+        tasks.filter { $0.isPlanned && !$0.isArchived && $0.isPlanned(within: range) }
         .sorted {
             ($0.plannedFor ?? .distantPast, $0.title) < ($1.plannedFor ?? .distantPast, $1.title)
         }
@@ -301,7 +293,7 @@ final class DataStore: ObservableObject {
                 total.pomodoros += task.estimatedPomodoros
                 total.plannedMinutes += planned
                 total.loggedMinutes += logged
-                total.remainingMinutes += task.isCompleted ? 0 : max(0, planned - logged)
+                total.remainingMinutes += task.isPlanFinished ? 0 : max(0, planned - logged)
             }
     }
 

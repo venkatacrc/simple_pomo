@@ -234,6 +234,9 @@ export function normalizeTask(r) {
     createdAt: r.createdAt ? toDate(r.createdAt) : new Date(),
     plannedFor: r.plannedFor ? toDate(r.plannedFor) : null,
     plannedUntil: r.plannedUntil ? toDate(r.plannedUntil) : null,
+    // Picked days inside the span (empty = every day) and days marked done for the day.
+    plannedDays: (r.plannedDays || []).map((d) => startOfDay(toDate(d))),
+    completedDays: (r.completedDays || []).map((d) => startOfDay(toDate(d))),
     isPlanned: !!r.isPlanned,
     ref: r.ref ? String(r.ref) : null,
     timerPreset: presetById(r.timerPreset)?.id || null,
@@ -272,6 +275,8 @@ export function exportData() {
       createdAt: toISO(t.createdAt),
       plannedFor: t.plannedFor ? toISO(t.plannedFor) : undefined,
       plannedUntil: t.plannedUntil ? toISO(t.plannedUntil) : undefined,
+      plannedDays: t.plannedDays.length ? t.plannedDays.map(toISO) : undefined,
+      completedDays: t.completedDays.length ? t.completedDays.map(toISO) : undefined,
       isPlanned: t.isPlanned,
       ref: t.ref || undefined,
       timerPreset: t.timerPreset || undefined,
@@ -499,11 +504,28 @@ export function plannedDayRange(t) {
   const b = startOfDay(t.plannedUntil || t.plannedFor);
   return a <= b ? { start: a, end: b } : { start: b, end: a };
 }
-export function isPlannedOn(t, day) {
+/** Inclusive list of start-of-day dates from a to b. */
+export function daysBetween(a, b) {
+  const days = [];
+  for (let d = startOfDay(a); d <= startOfDay(b); d = addDays(d, 1)) days.push(d);
+  return days;
+}
+/** Every planned day (start of day), oldest first. */
+export function plannedDayList(t) {
   const r = plannedDayRange(t);
-  if (!r) return false;
-  const d = startOfDay(day);
-  return d >= r.start && d <= r.end;
+  if (!r) return [];
+  const span = daysBetween(r.start, r.end);
+  if (!t.plannedDays?.length) return span;
+  const picked = new Set(t.plannedDays.map((d) => startOfDay(d).getTime()));
+  return span.filter((d) => picked.has(d.getTime()));
+}
+export const isPlannedOn = (t, day) => plannedDayList(t).some((d) => sameDay(d, day));
+export const isMultiDay = (t) => plannedDayList(t).length > 1;
+export const isDayDone = (t, day) => (t.completedDays || []).some((d) => sameDay(d, day));
+/** Completed outright, or every planned day was marked done (even if pomodoros remain). */
+export function isPlanFinished(t) {
+  const days = plannedDayList(t);
+  return t.isCompleted || (days.length > 0 && days.every((d) => isDayDone(t, d)));
 }
 /** True while today is on/before the last planned day — still ahead, not missed. */
 export function planWindowOpen(t, asOf = new Date()) {
@@ -511,13 +533,23 @@ export function planWindowOpen(t, asOf = new Date()) {
   return !!r && r.end >= startOfDay(asOf);
 }
 
-export function planTask(t, start, end) {
-  const a = startOfDay(start);
-  const b = startOfDay(end || start);
+/**
+ * Plan `t` on every day from start to end except `skipped` (dates or timestamps).
+ * Skipping every day falls back to the whole span.
+ */
+export function planTask(t, start, end, skipped = []) {
+  const [a, b] = [startOfDay(start), startOfDay(end || start)].sort((x, y) => x - y);
+  const skip = new Set(skipped.map((d) => startOfDay(d).getTime()));
+  const span = daysBetween(a, b);
+  const picked = span.filter((d) => !skip.has(d.getTime()));
+  const kept = picked.length ? picked : span;
+  const first = kept[0], last = kept[kept.length - 1];
   t.isPlanned = true;
-  t.plannedFor = a <= b ? a : b;
-  t.plannedUntil = a <= b ? b : a;
-  if (sameDay(t.plannedFor, t.plannedUntil)) t.plannedUntil = null;
+  t.plannedFor = first;
+  t.plannedUntil = sameDay(first, last) ? null : last;
+  // Only store explicit days when there are gaps; a full span is implied.
+  t.plannedDays = kept.length === daysBetween(first, last).length ? [] : kept;
+  t.completedDays = (t.completedDays || []).filter((d) => kept.some((k) => sameDay(k, d)));
   if (!state.tasks.includes(t)) {
     const i = state.tasks.findIndex((x) => x.id === t.id);
     if (i >= 0) state.tasks[i] = t; else state.tasks.push(t);
@@ -527,7 +559,15 @@ export function planTask(t, start, end) {
 export function unplanTask(id) {
   const t = getTask(id);
   if (!t) return;
-  t.isPlanned = false; t.plannedFor = null; t.plannedUntil = null;
+  Object.assign(t, { isPlanned: false, plannedFor: null, plannedUntil: null, plannedDays: [], completedDays: [] });
+  save();
+}
+/** Mark one day of a multi-day plan done (or not), independent of pomodoros left. */
+export function setDayDone(id, day, done) {
+  const t = getTask(id);
+  if (!t) return;
+  t.completedDays = t.completedDays.filter((d) => !sameDay(d, day));
+  if (done) t.completedDays.push(startOfDay(day));
   save();
 }
 
@@ -539,11 +579,8 @@ export function plannedTasksOn(day, area) {
 export function plannedTasksIn(range, area) {
   const rs = startOfDay(range.start), re = startOfDay(range.end);
   return state.tasks
-    .filter((t) => {
-      if (!t.isPlanned || t.isArchived || (area && t.area !== area)) return false;
-      const r = plannedDayRange(t);
-      return r && r.start <= re && r.end >= rs;
-    })
+    .filter((t) => t.isPlanned && !t.isArchived && (!area || t.area === area)
+      && plannedDayList(t).some((d) => d >= rs && d <= re))
     .sort((a, b) => (a.plannedFor - b.plannedFor) || a.title.localeCompare(b.title));
 }
 
@@ -582,7 +619,7 @@ export function plannedFocus(range, area, excludeId = null) {
     total.pomodoros += t.estimatedPomodoros;
     total.planned += planned;
     total.logged += logged;
-    total.left += t.isCompleted ? 0 : Math.max(0, planned - logged);
+    total.left += isPlanFinished(t) ? 0 : Math.max(0, planned - logged);
   }
   return total;
 }

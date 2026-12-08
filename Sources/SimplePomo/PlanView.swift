@@ -16,6 +16,8 @@ struct PlanView: View {
     @State private var draftUntil = Date()
     @State private var draftNotes = ""
     @State private var draftMultiDay = false
+    /// Days inside the multi-day span the user chose to skip (start of day).
+    @State private var draftSkippedDays: Set<Date> = []
     @State private var editingTask: PomoTask?
     @State private var notesTask: PomoTask?
 
@@ -220,9 +222,13 @@ struct PlanView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.white.opacity(0.25))
             }
+            if draftMultiDay {
+                PlanDayPicker(start: draftDay, end: max(draftUntil, draftDay), skipped: $draftSkippedDays)
+                    .colorScheme(.dark)
+            }
             draftWeekSummary
                 .colorScheme(.dark)
-            Text("Tip: turn on Multi-day to schedule one task across several days (e.g. Mon→Wed).")
+            Text("Tip: turn on Multi-day, then tap days to skip (e.g. Mon, Wed, Fri only).")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.45))
         }
@@ -281,6 +287,7 @@ struct PlanView: View {
         draftDay = day
         draftUntil = day
         draftMultiDay = false
+        draftSkippedDays = []
         draftTitle = ""
         draftNotes = ""
         draftEstimate = 1
@@ -300,12 +307,13 @@ struct PlanView: View {
         task.timerPreset = draftTimerPreset
         task.appendNote(draftNotes)
         let end = draftMultiDay ? max(draftUntil, draftDay) : draftDay
-        store.planTask(task, from: draftDay, until: end)
+        store.planTask(task, from: draftDay, until: end, skipping: draftMultiDay ? draftSkippedDays : [])
         draftTitle = ""
         draftNotes = ""
         draftEstimate = 1
         draftTimerPreset = nil
         draftMultiDay = false
+        draftSkippedDays = []
         draftUntil = draftDay
     }
 
@@ -399,12 +407,16 @@ struct PlanView: View {
 
     private func dailyPickRow(_ task: PomoTask) -> some View {
         let isActive = store.activeTaskId == task.id
+        let day = Calendar.current.startOfDay(for: selectedDay)
+        let planDays = task.plannedDayList
+        let byDay = task.isMultiDay && !task.isCompleted  // multi-day plans finish one day at a time
+        let isDoneHere = task.isCompleted || (byDay && task.isDayDone(day))
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(task.title)
                         .foregroundStyle(.white)
-                        .strikethrough(task.isCompleted)
+                        .strikethrough(isDoneHere)
                         .lineLimit(1)
                     if isActive {
                         Text("ACTIVE")
@@ -419,6 +431,11 @@ struct PlanView: View {
                         .foregroundStyle(.white.opacity(0.7))
                     if let preset = task.timerPreset {
                         TimerPresetBadge(preset: preset)
+                    }
+                    if task.isMultiDay, let index = planDays.firstIndex(of: day) {
+                        Text("Day \(index + 1) of \(planDays.count) · \(planDays.filter(task.isDayDone).count) done")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.7))
                     }
                     if !task.notesLog.isEmpty {
                         Text(task.notesLog)
@@ -438,7 +455,20 @@ struct PlanView: View {
             .buttonStyle(.plain)
             .help("Read or add notes without starting this task")
 
-            if task.isCompleted {
+            if byDay {
+                let dayName = day.formatted(.dateTime.weekday(.abbreviated))
+                if isDoneHere {
+                    Button("Undo day") { store.setDayDone(task, on: day, done: false) }
+                        .buttonStyle(.bordered)
+                        .tint(.white.opacity(0.35))
+                        .help("Mark \(dayName) as not done")
+                } else {
+                    Button("Done for day") { store.setDayDone(task, on: day, done: true) }
+                        .buttonStyle(.bordered)
+                        .tint(.green.opacity(0.45))
+                        .help("\(dayName) is done, even if pomodoros remain. Finish the whole task from Planned vs completed.")
+                }
+            } else if task.isCompleted {
                 Button("Undo") { markDone(task, completed: false) }
                     .buttonStyle(.bordered)
                     .tint(.white.opacity(0.35))
@@ -504,12 +534,13 @@ struct PlanView: View {
     }
 
     /// Missed only after the planned days have passed with no work.
-    /// Events still ahead (today or later) stay Upcoming.
+    /// Events still ahead (today or later) stay Upcoming. Marking every planned
+    /// day done counts as done; some days done counts as partial.
     private func status(for task: PomoTask, sessions: Int, minutes: Double) -> ComparisonRow.Status {
-        if task.isCompleted || sessions >= max(task.estimatedPomodoros, 1) {
+        if task.isPlanFinished || sessions >= max(task.estimatedPomodoros, 1) {
             return .done
         }
-        if sessions > 0 || minutes > 0 {
+        if sessions > 0 || minutes > 0 || !task.completedDays.isEmpty {
             return .partial
         }
         if task.planWindowIsStillOpen() {
@@ -932,6 +963,9 @@ struct PlanView: View {
                 DatePicker(draftMultiDay ? "Starts" : "Day", selection: $draftDay, displayedComponents: .date)
                 if draftMultiDay {
                     DatePicker("Ends", selection: $draftUntil, in: draftDay..., displayedComponents: .date)
+                    LabeledContent("Days") {
+                        PlanDayPicker(start: draftDay, end: max(draftUntil, draftDay), skipped: $draftSkippedDays)
+                    }
                 }
                 Stepper("Estimated pomodoros: \(draftEstimate)", value: $draftEstimate, in: 1...20)
                 TimerPresetFormPicker(selection: $draftTimerPreset)
@@ -971,6 +1005,7 @@ private struct EditPlannedTaskSheet: View {
     @State private var start: Date
     @State private var end: Date
     @State private var multiDay: Bool
+    @State private var skippedDays: Set<Date>
 
     let onSave: (PomoTask) -> Void
     let onCancel: () -> Void
@@ -992,6 +1027,8 @@ private struct EditPlannedTaskSheet: View {
         _end = State(initialValue: endDay)
         _multiDay = State(initialValue: task.plannedUntil != nil &&
                           !Calendar.current.isDate(startDay, inSameDayAs: endDay))
+        let span = task.plannedDayRange.map(PomoTask.days(in:)) ?? []
+        _skippedDays = State(initialValue: Set(span).subtracting(task.plannedDayList))
     }
 
     @EnvironmentObject var store: DataStore
@@ -1020,6 +1057,9 @@ private struct EditPlannedTaskSheet: View {
                 DatePicker(multiDay ? "Starts" : "Day", selection: $start, displayedComponents: .date)
                 if multiDay {
                     DatePicker("Ends", selection: $end, in: start..., displayedComponents: .date)
+                    LabeledContent("Days") {
+                        PlanDayPicker(start: start, end: max(end, start), skipped: $skippedDays)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Notes (append-only)").font(.caption).foregroundStyle(.secondary)
@@ -1064,12 +1104,7 @@ private struct EditPlannedTaskSheet: View {
         t.estimatedPomodoros = estimate
         t.timerPreset = timerPreset
         t.appendNote(newNote)
-        t.isPlanned = true
-        let cal = Calendar.current
-        let s = cal.startOfDay(for: start)
-        let e = cal.startOfDay(for: multiDay ? max(end, start) : start)
-        t.plannedFor = s
-        t.plannedUntil = (s == e) ? nil : e
+        t.setPlan(from: start, until: multiDay ? max(end, start) : start, skipping: multiDay ? skippedDays : [])
         onSave(t)
     }
 }

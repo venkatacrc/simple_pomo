@@ -14,6 +14,8 @@ A native macOS Pomodoro timer with tasks, categories and rich reports — inspir
 - **Weekly plan capacity** — planned focus time (estimate × timer) per week for the
   active area and Work + Personal combined, with a live preview while adding a task.
   Optional weekly focus targets (Settings) show how much still fits or how far over you are.
+- **Multi-day plans on chosen days** — pick a span, then tap days to skip (e.g. Mon/Wed/Fri).
+  Each day can be marked *done for the day* even if pomodoros remain; all days done counts as done.
 - **Reports** with Swift Charts:
   - Toggle between **Day / Week / Month / Quarter**.
   - Stacked bar chart of focus minutes by category over time.

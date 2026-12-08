@@ -2,6 +2,7 @@ import {
   state, AREAS, PRESETS, presetById, categoriesFor, newTask, addTask, planTask, setCompleted, setActive, getTask, orderedNotes,
   notesLog, plannedTasksIn, plannedTasksOn, focusSessionCount, focusMinutes, focusSessionsIn, planWindowOpen,
   startOfDay, addDays, sameDay, weekInfo, weekRangeFor, plannedFocusRows, plannedFocusMinutes,
+  plannedDayList, isMultiDay, isDayDone, isPlanFinished, setDayDone,
 } from '../core.js';
 import * as timer from '../timer.js';
 import { $, esc, register, badge, timerPill, ICONS, fmtShort, fmtMinutes, focusLoad, toast, app } from './common.js';
@@ -21,7 +22,8 @@ function moveWeek(delta) {
 
 // ───────────── status logic ─────────────
 // Missed only after the planned days have passed with no work; items still
-// ahead stay "Upcoming" so future events never show as missed.
+// ahead stay "Upcoming" so future events never show as missed. Marking every
+// planned day done counts as done; some days done counts as partial.
 
 const STATUS = {
   done:      { label: 'Done',      cls: 'st-done',     rank: 3 },
@@ -32,8 +34,8 @@ const STATUS = {
 };
 
 function statusFor(t, sessions, minutes) {
-  if (t.isCompleted || sessions >= Math.max(t.estimatedPomodoros, 1)) return 'done';
-  if (sessions > 0 || minutes > 0) return 'partial';
+  if (isPlanFinished(t) || sessions >= Math.max(t.estimatedPomodoros, 1)) return 'done';
+  if (sessions > 0 || minutes > 0 || t.completedDays.length) return 'partial';
   if (planWindowOpen(t)) return 'upcoming';
   return 'missed';
 }
@@ -89,19 +91,39 @@ function dayChips() {
   }).join('')}</div>`;
 }
 
+/** Done / Undo for a whole task, or for just this day on a multi-day plan. */
+function doneButton(t, day) {
+  if (isMultiDay(t) && !t.isCompleted) {
+    const done = isDayDone(t, day), dayName = day.toLocaleDateString(undefined, { weekday: 'long' });
+    return `<button class="btn sm ${done ? '' : 'good'}" data-act="plan-day-done" data-id="${t.id}" data-d="${day.getTime()}" data-v="${done ? 0 : 1}"
+      aria-label="${done ? `Undo ${dayName}` : `${dayName} done`}" title="${done ? '' : 'Done for this day, even if pomodoros remain'}">${done ? 'Undo day' : 'Day done'}</button>`;
+  }
+  return `<button class="btn sm ${t.isCompleted ? '' : 'good'}" data-act="plan-done" data-id="${t.id}" data-v="${t.isCompleted ? 0 : 1}">${t.isCompleted ? 'Undo' : 'Done'}</button>`;
+}
+
+/** "Day 2/3 · 1 done" for multi-day plans. */
+function dayPill(t, day) {
+  const days = plannedDayList(t);
+  const i = days.findIndex((d) => sameDay(d, day));
+  if (days.length < 2 || i < 0) return '';
+  return `<span class="pill">Day ${i + 1}/${days.length} · ${days.filter((d) => isDayDone(t, d)).length} done</span>`;
+}
+
 function dailyRow(t) {
   const active = state.activeTaskId === t.id;
+  const day = view.selectedDay;
   const notes = orderedNotes(t);
   const preset = presetById(t.timerPreset);
+  const doneHere = t.isCompleted || (isMultiDay(t) && isDayDone(t, day));
   return `
   <div class="row ${active ? 'active' : ''}">
     <div class="grow">
-      <div class="t-title ${t.isCompleted ? 'strike' : ''}">${esc(t.title)}${active ? ' <span class="active-tag">ACTIVE</span>' : ''}</div>
-      <div class="t-meta">${badge(t.category)}<span class="pill">${t.estimatedPomodoros} 🍅</span>${timerPill(preset)}
+      <div class="t-title ${doneHere ? 'strike' : ''}">${esc(t.title)}${active ? ' <span class="active-tag">ACTIVE</span>' : ''}</div>
+      <div class="t-meta">${badge(t.category)}<span class="pill">${t.estimatedPomodoros} &#127813;</span>${timerPill(preset)}${dayPill(t, day)}
         ${notes.length ? `<span class="preview">${esc(notesLog(t).split('\n').pop().replace(/^\[[^\]]*\]\s*/, ''))}</span>` : ''}</div>
     </div>
     <button class="icon-btn ${notes.length ? 'has' : ''}" data-act="notes" data-id="${t.id}" aria-label="Notes">${ICONS.note}</button>
-    <button class="btn sm ${t.isCompleted ? '' : 'good'}" data-act="plan-done" data-id="${t.id}" data-v="${t.isCompleted ? 0 : 1}">${t.isCompleted ? 'Undo' : 'Done'}</button>
+    ${doneButton(t, day)}
     <button class="btn sm ${active ? 'on' : 'primary'}" data-act="plan-start" data-id="${t.id}">${active ? 'Active' : 'Start'}</button>
   </div>`;
 }
@@ -222,6 +244,7 @@ export function init({ goTab }) {
     'plan-quick-add': quickAdd,
     'plan-edit': ({ id }) => openTaskSheet({ taskId: id }),
     'plan-done': ({ id, v }) => setCompleted(id, v === '1'),
+    'plan-day-done': ({ id, d, v }) => setDayDone(id, new Date(Number(d)), v === '1'),
     'plan-start': ({ id }) => {
       const t = getTask(id);
       if (!t) return;

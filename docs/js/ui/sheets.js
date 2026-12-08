@@ -6,6 +6,7 @@ import {
   appendNoteTo, appendNote, planTask, unplanTask, orderedNotes, plannedDayRange, startOfDay, sameDay,
   setActive, upsertSession, deleteSession, manualSession, durationMinutes, inferArea, toISO,
   notesLog, save, moveTask, relocateSessions, weekRangeFor, plannedFocusRows, plannedFocusMinutes,
+  daysBetween, plannedDayList,
 } from '../core.js';
 import * as timer from '../timer.js';
 import {
@@ -43,6 +44,9 @@ export function openTaskSheet(opts = {}) {
   const endDay = range ? range.end : startDay;
   const multi = !sameDay(startDay, endDay);
   const timer0 = existing ? existing.timerPreset : (opts.timerPreset || '');
+  // Days in the span the user skipped (timestamps); empty = every day, so range edits need no syncing.
+  const kept0 = new Set((existing ? plannedDayList(existing) : []).map((d) => d.getTime()));
+  const skipped = new Set(range ? daysBetween(range.start, range.end).map((d) => d.getTime()).filter((d) => !kept0.has(d)) : []);
 
   const prior = existing && orderedNotes(existing).length
     ? `<div class="notes-list small">${orderedNotes(existing).map((n) =>
@@ -73,6 +77,7 @@ export function openTaskSheet(opts = {}) {
           <label class="fld ${multi ? '' : 'dim'}" id="ts-end-wrap">Ends<input id="ts-end" type="date" value="${dateToInput(endDay)}" ${multi ? '' : 'disabled'}></label>
         </div>
         <label class="switch-row"><span>Spans multiple days</span><input id="ts-multi" type="checkbox" ${multi ? 'checked' : ''}></label>
+        <div id="ts-days" role="group" aria-label="Planned days"></div>
         <div id="ts-load" aria-live="polite"></div>
       </div>
 
@@ -96,6 +101,30 @@ export function openTaskSheet(opts = {}) {
       };
       drawLoad();
       ['#ts-est', '#ts-timer', '#ts-area', '#ts-start'].forEach((s) => q(s).addEventListener('input', drawLoad));
+      // Day picker for multi-day plans: tap a day to skip it; at least one day stays picked.
+      const drawDays = () => {
+        const box = q('#ts-days');
+        if (!q('#ts-multi').checked) { box.innerHTML = ''; return; }
+        const start = inputToDate(q('#ts-start').value);
+        const end = inputToDate(q('#ts-end').value);
+        const days = daysBetween(start, end < start ? start : end);
+        const pickedCount = days.filter((d) => !skipped.has(d.getTime())).length;
+        box.innerHTML = `<div class="day-chips">${days.map((d) => {
+          const on = !skipped.has(d.getTime());
+          return `<button type="button" class="day-chip ${on ? 'sel' : ''}" data-day="${d.getTime()}" aria-pressed="${on}"
+            aria-label="${esc(fmtDay(d))}" ${on && pickedCount === 1 ? 'disabled' : ''}>
+            <small>${d.toLocaleDateString(undefined, { weekday: 'narrow' })}</small><b>${d.getDate()}</b></button>`;
+        }).join('')}</div>
+          <p class="muted small">${pickedCount} of ${days.length} days · tap a day to skip it</p>`;
+      };
+      drawDays();
+      q('#ts-days').addEventListener('click', (e) => {
+        const day = Number(e.target.closest('[data-day]')?.dataset.day);
+        if (!day) return;
+        if (skipped.has(day)) skipped.delete(day); else skipped.add(day);
+        drawDays();
+      });
+      ['#ts-start', '#ts-end'].forEach((s) => q(s).addEventListener('input', drawDays));
       q('#ts-area').addEventListener('change', () => {
         q('#ts-cat').innerHTML = catOptions(q('#ts-area').value, null);
       });
@@ -104,9 +133,11 @@ export function openTaskSheet(opts = {}) {
         q('#ts-end').disabled = !e.target.checked;
         q('#ts-end-wrap').classList.toggle('dim', !e.target.checked);
         if (!e.target.checked) q('#ts-end').value = q('#ts-start').value;
+        drawDays();
       });
       q('#ts-start').addEventListener('change', () => {
         if (!q('#ts-multi').checked || q('#ts-end').value < q('#ts-start').value) q('#ts-end').value = q('#ts-start').value;
+        drawDays();
       });
       if (existing) {
         q('#ts-del').addEventListener('click', () => {
@@ -139,7 +170,7 @@ export function openTaskSheet(opts = {}) {
         if (q('#ts-plan').checked) {
           const s = inputToDate(q('#ts-start').value);
           const e = q('#ts-multi').checked ? inputToDate(q('#ts-end').value) : s;
-          planTask(t, s, e);
+          planTask(t, s, e, q('#ts-multi').checked ? [...skipped] : []);
         } else if (t.isPlanned) {
           unplanTask(t.id);
         }

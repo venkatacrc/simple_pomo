@@ -101,6 +101,12 @@ struct PomoTask: Identifiable, Codable, Equatable, Hashable {
     /// Optional timer preset selected for this task (e.g. when planning).
     /// `nil` means keep whatever timer durations are currently active.
     var timerPreset: TimerPreset? = nil
+    /// Specific days picked inside `plannedFor...plannedUntil` (start of day).
+    /// Empty means every day in the span, which keeps older plans working.
+    var plannedDays: [Date] = []
+    /// Days marked "done for the day" on a multi-day plan (start of day), even
+    /// if pomodoros remain on the task overall.
+    var completedDays: [Date] = []
 
     /// Inclusive day span for planning. Single-day tasks return one date.
     var plannedDayRange: ClosedRange<Date>? {
@@ -112,9 +118,78 @@ struct PomoTask: Identifiable, Codable, Equatable, Hashable {
     }
 
     func isPlanned(on day: Date) -> Bool {
-        guard let range = plannedDayRange else { return false }
         let d = Calendar.current.startOfDay(for: day)
-        return range.contains(d)
+        return plannedDayList.contains(d)
+    }
+
+    /// Every planned calendar day (start of day), oldest first.
+    var plannedDayList: [Date] {
+        guard let range = plannedDayRange else { return [] }
+        let span = Self.days(in: range)
+        guard !plannedDays.isEmpty else { return span }
+        let picked = Set(plannedDays.map { Calendar.current.startOfDay(for: $0) })
+        return span.filter(picked.contains)
+    }
+
+    var isMultiDay: Bool { plannedDayList.count > 1 }
+
+    /// True when any planned day falls inside `range` (e.g. a week).
+    func isPlanned(within range: ClosedRange<Date>) -> Bool {
+        plannedDayList.contains { range.contains($0) }
+    }
+
+    func isDayDone(_ day: Date) -> Bool {
+        completedDays.contains { Calendar.current.isDate($0, inSameDayAs: day) }
+    }
+
+    /// Finished for planning purposes: completed outright, or every planned day
+    /// was marked done (even if pomodoros remain).
+    var isPlanFinished: Bool {
+        let days = plannedDayList
+        return isCompleted || (!days.isEmpty && days.allSatisfy(isDayDone))
+    }
+
+    /// Plan the task on every day from `start` to `end` except `skipped`
+    /// (start-of-day dates). Skipping every day falls back to the whole span.
+    mutating func setPlan(from start: Date, until end: Date, skipping skipped: Set<Date> = []) {
+        let cal = Calendar.current
+        let span = Self.days(in: cal.startOfDay(for: min(start, end))...cal.startOfDay(for: max(start, end)))
+        let picked = span.filter { !skipped.contains($0) }
+        let kept = picked.isEmpty ? span : picked
+        guard let first = kept.first, let last = kept.last else { return }
+        isPlanned = true
+        plannedFor = first
+        plannedUntil = first == last ? nil : last  // single-day stays compact in storage
+        // Only store explicit days when there are gaps; a full span is implied.
+        plannedDays = kept.count == Self.days(in: first...last).count ? [] : kept
+        completedDays = completedDays.filter { day in kept.contains { cal.isDate($0, inSameDayAs: day) } }
+    }
+
+    mutating func setDayDone(_ done: Bool, on day: Date) {
+        let d = Calendar.current.startOfDay(for: day)
+        completedDays.removeAll { Calendar.current.isDate($0, inSameDayAs: d) }
+        if done { completedDays.append(d) }
+    }
+
+    mutating func clearPlan() {
+        isPlanned = false
+        plannedFor = nil
+        plannedUntil = nil
+        plannedDays = []
+        completedDays = []
+    }
+
+    /// Inclusive list of start-of-day dates in `range`.
+    static func days(in range: ClosedRange<Date>) -> [Date] {
+        let cal = Calendar.current
+        var days: [Date] = []
+        var day = cal.startOfDay(for: range.lowerBound)
+        while day <= range.upperBound {
+            days.append(day)
+            guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return days
     }
 
     /// True while the planned window has not ended yet (today is on or before
@@ -174,6 +249,7 @@ extension PomoTask {
         case id, title, category, area, estimatedPomodoros, completedPomodoros
         case notes, noteEntries, isCompleted, isArchived, createdAt
         case plannedFor, plannedUntil, isPlanned, ref, timerPreset
+        case plannedDays, completedDays
     }
 
     init(from decoder: Decoder) throws {
@@ -194,6 +270,8 @@ extension PomoTask {
         isPlanned = try c.decodeIfPresent(Bool.self, forKey: .isPlanned) ?? false
         ref = try c.decodeIfPresent(String.self, forKey: .ref)
         timerPreset = try c.decodeIfPresent(String.self, forKey: .timerPreset).flatMap(TimerPreset.init(rawValue:))
+        plannedDays = try c.decodeIfPresent([Date].self, forKey: .plannedDays) ?? []
+        completedDays = try c.decodeIfPresent([Date].self, forKey: .completedDays) ?? []
         migrateLegacyNotesIfNeeded()
     }
 }
